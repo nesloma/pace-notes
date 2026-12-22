@@ -27,6 +27,7 @@ public final class Drive {
         public var time = 0.0
         public var topSpeed = 0.0
         public var called = 0
+        public init() {}
     }
 
     public struct View: Equatable, Sendable {
