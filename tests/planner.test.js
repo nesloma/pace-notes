@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { distance, heading, travel, turnBetween } from "../src/core/geo.js";
 import { buildPath } from "../src/core/path.js";
 import { findCorners } from "../src/core/corners.js";
-import { curviness, loopWaypoints, pickRoute, rankLoops, retraced } from "../src/core/planner.js";
+import {
+  curviness, loopWaypoints, pickRoute, rankLoops, retraced, trimSpurs,
+} from "../src/core/planner.js";
 
 const START = [-122.4, 45.2];
 
@@ -48,6 +51,13 @@ test("curviness: straight is 0, mountain beats a denser city grid, always within
   const city = curviness(cityGrid(60));
   assert.ok(hills > 60 && hills <= 100, `mountain ${hills}`);
   assert.ok(city < 30, `city ${city}`);
+});
+
+test("curviness: slight street corners are not bends, tight right-angle bends are", () => {
+  const skewed = curviness(routeFrom(drive(repeat(40, (i) => [[sideOf(i) * 55, 80]]))));
+  assert.ok(skewed < 30, `skewed streets ${skewed}`);
+  const bends = curviness(routeFrom(drive(repeat(30, (i) => [...arc(sideOf(i) * 90, 22), [0, 100]]))));
+  assert.ok(bends > 60, `bends ${bends}`);
 });
 
 test("curviness: switchbacks count, and the figure is per km", () => {
@@ -137,4 +147,176 @@ test("rankLoops: curvier first, then closer to the length; bad loops dropped", (
   const routes = [plain, ring(300), ring(1400), doubled, curvy, ring(2500)];
   assert.deepEqual(rankLoops(routes, target), [4, 0, 2]);
   assert.deepEqual(rankLoops([], target), []);
+});
+
+test("rankLoops: more than half as long again is not the loop asked for", () => {
+  const loop = ring(1000, 25);
+  assert.deepEqual(rankLoops([loop], loop.path.length / 1.6), []);
+  assert.deepEqual(rankLoops([loop], loop.path.length / 0.5), []);
+});
+
+test("trimSpurs: removes there-and-back detours and nothing else", () => {
+  const loop = ring(500).path.points;
+  const spur = outAndBack(drive([[180, 300], [40, 200]], loop[200]));
+  // A router may repeat the point where it turns round at a waypoint.
+  const tip = spur.length >> 1;
+  const doubled = [...spur.slice(0, tip + 1), ...spur.slice(tip)];
+  const detour = [...loop.slice(0, 200), ...doubled, ...loop.slice(201)];
+  assert.deepEqual(trimSpurs(detour), trimSpurs(loop));
+  assert.equal(trimSpurs(loop).length, loop.length);
+  assert.equal(trimSpurs(outAndBack(drive([[0, 700], [30, 800]]))).length, 1);
+  // Leaving home and returning on the same road is part of the loop.
+  const lane = drive([[0, 400]]);
+  const block = drive([[90, 300], [-90, 300], [-90, 300], [-90, 300]], lane[1]);
+  const lollipop = [...lane, ...block.slice(1), START];
+  assert.equal(trimSpurs(lollipop).length, lollipop.length);
+});
+
+// --- The planning part of app.js, with a fake phone and fake Mapbox ----------
+
+const app = { state: null, actions: null };
+let locate = null; // stands in for getCurrentPosition
+let answer = null; // (url) => body, or a [body, status] pair
+
+test("planning: set up the app", async () => {
+  registerHooks({
+    resolve: (name, context, next) =>
+      name === "./ui/ui.js"
+        ? { url: "data:text/javascript,export const createUI = globalThis.fakeUI;", shortCircuit: true }
+        : next(name, context),
+  });
+  const define = (name, value) =>
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  define("fakeUI", (_, actions) => {
+    app.actions = actions;
+    return { render: (state) => (app.state = state), drive() {} };
+  });
+  define("document", { getElementById() {}, addEventListener() {}, removeEventListener() {} });
+  define("localStorage", { getItem: (key) => (key.endsWith("Token") ? "pk.saved" : null), setItem() {} });
+  define("navigator", {
+    geolocation: {
+      getCurrentPosition: (...args) => locate(...args),
+      watchPosition: () => 1,
+      clearWatch() {},
+    },
+  });
+  define("fetch", async (url) => {
+    const [body, status] = [await answer(new URL(url))].flat();
+    return new Response(JSON.stringify(body), { status: status ?? 200 });
+  });
+  await import("../src/app.js");
+  assert.equal(app.state.screen, "home");
+});
+
+const position = (accuracy = 10) => ({
+  coords: { longitude: START[0], latitude: START[1], accuracy },
+  timestamp: Date.now(),
+});
+const located = (accuracy) => (locate = (done) => done(position(accuracy)));
+const place = (point) => ({
+  features: [{ geometry: { coordinates: point }, properties: { name: "Somewhere" } }],
+});
+const directions = (...lines) => ({
+  code: "Ok",
+  routes: lines.map((coordinates) => ({ geometry: { coordinates }, distance: 1, duration: 600 })),
+});
+const isSearch = (url) => url.pathname.includes("searchbox");
+const TARGET = travel(START, 0, 5000);
+
+test("planning: a destination next door or across the continent asks for no route", async () => {
+  located();
+  for (const [metres, message] of [[20, /already at Somewhere/], [900_000, /too far/]]) {
+    answer = (url) => (isSearch(url) ? place(travel(START, 90, metres)) : assert.fail("paid for a route"));
+    await app.actions.findRoute("x");
+    assert.match(app.state.error, message);
+    assert.equal(app.state.busy, null);
+  }
+});
+
+test("planning: a route that goes nowhere is dropped, or explained if it is the only one", async () => {
+  located();
+  const still = [START, START];
+  answer = (url) => (isSearch(url) ? place(TARGET) : directions(still));
+  await app.actions.findRoute("x");
+  assert.match(app.state.error, /already at Somewhere/);
+  answer = (url) => (isSearch(url) ? place(TARGET) : directions(still, drive([[0, 5000]])));
+  await app.actions.findRoute("x");
+  assert.equal(app.state.screen, "preview");
+  assert.equal(app.state.plan.options.length, 1);
+  app.actions.goHome();
+});
+
+test("planning: a rough position is refused", async () => {
+  located(3000);
+  answer = () => assert.fail("asked Mapbox");
+  await app.actions.findLoop(30);
+  assert.match(app.state.error, /precise location/);
+});
+
+const inTurn = (answers) => () => answers.shift();
+const lap = ring((15 * 1609.344) / 2 / Math.PI).path.points;
+
+test("planning: a loop survives bad answers in the other directions", async () => {
+  located();
+  const urls = [];
+  const next = inTurn([[{ code: "NoSegment" }, 422], directions([START, START]), directions(lap), [{}, 500]]);
+  answer = (url) => {
+    urls.push(url);
+    return next();
+  };
+  await app.actions.findLoop(15);
+  assert.equal(app.state.error, null);
+  assert.equal(app.state.plan.options.length, 1);
+  assert.equal(urls.length, 4);
+  for (const url of urls) assert.equal(url.searchParams.get("exclude"), "motorway,ferry");
+  app.actions.goHome();
+});
+
+test("planning: with no loop, a fault is reported ahead of missing roads", async () => {
+  located();
+  const noRoad = [{ code: "NoSegment" }, 422];
+  const outAndIn = directions([START, TARGET, START]);
+  answer = inTurn([noRoad, noRoad, outAndIn, noRoad]);
+  await app.actions.findLoop(15);
+  assert.match(app.state.error, /No good loop/);
+  answer = inTurn([noRoad, outAndIn, [{}, 401], noRoad]);
+  await app.actions.findLoop(15);
+  assert.match(app.state.error, /token/);
+});
+
+test("planning: late answers never replace what the driver did next", async () => {
+  const held = [];
+  answer = (url) => (isSearch(url) ? place(TARGET) : directions(drive([[0, 5000]])));
+  locate = (done) => held.push(done);
+
+  const cancelled = app.actions.findRoute("one");
+  app.actions.cancel();
+  held.pop()(position());
+  await cancelled;
+  assert.equal(app.state.screen, "home");
+
+  const left = app.actions.findRoute("two");
+  app.actions.goHome();
+  assert.equal(app.state.busy, null);
+  held.pop()(position());
+  await left;
+  assert.equal(app.state.screen, "home");
+
+  const older = app.actions.findRoute("three");
+  const newer = app.actions.findRoute("four");
+  held.pop()(position());
+  await newer;
+  const { plan } = app.state;
+  assert.ok(plan);
+  held.pop()(position());
+  await older;
+  assert.equal(app.state.plan, plan);
+  app.actions.goHome();
+
+  const during = app.actions.findRoute("five");
+  app.actions.startDemo();
+  held.pop()(position());
+  await during;
+  assert.equal(app.state.screen, "drive");
+  app.actions.stopDrive();
 });

@@ -1,4 +1,4 @@
-import { rad, turnBetween, travel } from "./geo.js";
+import { distance, rad, turnBetween, travel } from "./geo.js";
 
 /**
  * Choosing roads by their shape. Everything here describes map geometry only;
@@ -17,8 +17,8 @@ const MAX_DETOUR = 1.35; // times the shortest route
 const MAX_ROUTE_RETRACED = 0.25;
 
 const ROAD_WINDING = 1.3; // road length compared with the circle it follows
-const MIN_LOOP = 0.5; // times the length asked for
-const MAX_LOOP = 1.8;
+const MIN_LOOP = 0.6; // times the length asked for
+const MAX_LOOP = 1.5;
 const MAX_LOOP_RETRACED = 0.4;
 
 /** How much bending the route has per km, from 0 (straight) towards 100. */
@@ -36,8 +36,7 @@ export function curviness(route) {
 /** Turning from one street into another, or turning round, rather than a bend in a road. */
 function isJunctionLike(corner) {
   if (corner.shape === "hairpin") return corner.radius < 6;
-  if (corner.shape === "square") return true;
-  return corner.radius <= 15 && corner.exit - corner.entry < 30;
+  return corner.radius < 18 && corner.exit - corner.entry < 30;
 }
 
 /**
@@ -138,6 +137,22 @@ export function loopWaypoints(start, length, bearing) {
   const centre = travel(start, bearing, radius);
   // Seen from the centre, the start lies at bearing + 180.
   return [270, 0, 90].map((quarter) => travel(centre, bearing + quarter, radius));
+}
+
+/**
+ * The same drive without its there-and-back detours. A waypoint often lands
+ * down a dead end, and the route goes in, turns round and comes out again.
+ * Leaves fewer than two points if there was nothing else to the drive.
+ */
+export function trimSpurs(points) {
+  const same = (a, b) => a && distance(a, b) < 0.5;
+  const kept = [];
+  for (const point of points) {
+    if (same(kept.at(-1), point)) continue;
+    if (same(kept.at(-2), point)) kept.pop();
+    else kept.push(point);
+  }
+  return kept;
 }
 
 /** Indices of the loops worth offering, best first. */
