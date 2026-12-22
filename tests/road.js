@@ -46,4 +46,23 @@ export function roadPoints(
   return points.map((point, i) => travel(point, headings[i] + 90, jitter * (2 * random() - 1)));
 }
 
+/**
+ * The same road as a careless map draws it: irregular spacing, `noise` metres of
+ * error, coordinates cut to `decimals`, and here and there a point drawn twice.
+ */
+export function messyPoints(segments, { spacing = 4, noise = 0.4, decimals = 5, seed = 1, ...options } = {}) {
+  const random = randomFrom(seed + 100);
+  const drawn = roadPoints(segments, { spacing, ...options });
+  const points = [];
+  drawn.forEach((point, i) => {
+    const isEnd = i === 0 || i === drawn.length - 1;
+    if (!isEnd && random() < 0.3) return;
+    for (let copies = random() < 0.1 ? 2 : 1; copies > 0; copies -= 1) {
+      const moved = travel(point, 360 * random(), noise * random());
+      points.push(moved.map((value) => Number(value.toFixed(decimals))));
+    }
+  });
+  return points;
+}
+
 export const road = (segments, options) => buildPath(roadPoints(segments, options));

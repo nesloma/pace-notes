@@ -29,16 +29,20 @@ export function makeReview(corner, changes) {
 
 /** New corners with corrections applied; `reviewed`, `muted` and `remark` are always set. */
 export function applyReviews(corners, reviews) {
-  // Each review goes to its nearest corner only. If two want the same corner,
-  // the closer wins, then the more recently saved.
+  // Each review goes to its nearest corner only, but to every pass if the route
+  // takes that corner more than once. If two want the same corner, the closer
+  // wins, then the more recently saved.
   const winners = corners.map(() => null);
   for (const review of usable(reviews)) {
     const match = nearest(corners, review);
     if (!match) continue;
-    const winner = winners[match.index];
-    if (!winner || match.metres <= winner.metres) {
-      winners[match.index] = { review, metres: match.metres };
-    }
+    const nearestCorner = corners[match.index];
+    corners.forEach((corner, i) => {
+      if (corner.dir !== nearestCorner.dir || !sameApex(corner, nearestCorner)) return;
+      if (!winners[i] || match.metres <= winners[i].metres) {
+        winners[i] = { review, metres: match.metres };
+      }
+    });
   }
   return corners.map((corner, i) => {
     const plain = { ...corner, reviewed: false, muted: false, remark: null };

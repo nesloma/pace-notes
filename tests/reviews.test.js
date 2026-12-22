@@ -59,6 +59,14 @@ test("both halves of a tight S keep their own reviews", () => {
   assert.deepEqual(applyReviews([a, b], removeReview(reviews, a)).map((c) => c.remark), [null, "second"]);
 });
 
+test("a review holds every time the route takes the corner, but not for its other half", () => {
+  const first = corner({ id: "lap 1" });
+  const second = corner({ id: "lap 2", at: travel(HOME, 0, 1), entry: 5080, apex: 5100, exit: 5130 });
+  const other = corner({ id: "other way", dir: "R", at: travel(HOME, 90, 6) });
+  const result = applyReviews([first, second, other], [makeReview(first, { muted: true })]);
+  assert.deepEqual(result.map((c) => c.muted), [true, true, false]);
+});
+
 test("put replaces, reviewFor finds, remove deletes", () => {
   const first = putReview([], makeReview(corner(), { grade: 2 }));
   const second = putReview(first, makeReview(corner({ at: travel(HOME, 0, 5) }), { grade: 4 }));

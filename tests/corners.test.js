@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { turnBetween } from "../src/core/geo.js";
+import { deg, travel, turnBetween } from "../src/core/geo.js";
 import { buildPath, pointAt } from "../src/core/path.js";
 import { findCorners, gradeForRadius, GRADE_RADII } from "../src/core/corners.js";
-import { arc, randomFrom, road, roadPoints } from "./road.js";
+import { arc, messyPoints, randomFrom, road, roadPoints } from "./road.js";
 
 const SPACINGS = [2, 3, 5, 8, 10, 15, 22];
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -185,6 +185,72 @@ test("straights and gentle bends are silent", () => {
     });
   }
   assert.deepEqual(findCorners(buildPath([[0, 50], [0, 50.00002]])), []);
+});
+
+/** Straight on for `ahead` metres after a turn of `degrees` drawn as one vertex. */
+function kinked(...pieces) {
+  const points = [[-121.06, 39.22]];
+  let heading = 0;
+  for (const [ahead, degrees = 0] of pieces) {
+    heading += degrees;
+    points.push(travel(points.at(-1), heading, ahead));
+  }
+  return points;
+}
+const dirs = (points) => findCorners(buildPath(points)).map((c) => c.dir).join("");
+
+test("lane shifts are silent, staggered junctions are not", () => {
+  for (const [shift, over] of [[2, 5], [2.5, 15], [3.5, 10], [3.5, 40], [5, 25]]) {
+    const angle = deg(Math.atan2(shift, over));
+    const slope = Math.hypot(shift, over);
+    assert.equal(dirs(kinked([250], [slope, angle], [250, -angle])), "", `${shift} over ${over}`);
+  }
+  for (const gap of [8, 12, 25]) {
+    assert.equal(dirs(kinked([200], [gap, 90], [200, -90])), "RL", `${gap} m apart`);
+  }
+});
+
+test("a crooked last point does not invent a corner", () => {
+  for (const degrees of [30, 60, 90]) {
+    assert.equal(dirs(kinked([400], [2.5, degrees])), "");
+  }
+  assert.equal(dirs(kinked([400], [8, 90])), "R"); // a real turning just before the end
+});
+
+test("turning round on the spot is not called as a bend to one side", () => {
+  assert.equal(dirs(kinked([300], [300, 180])), "");
+  assert.equal(dirs(kinked([300], [300, 165])), "R"); // a sharp junction is
+});
+
+test("a long bend with a flat spot is one corner", () => {
+  const flat = [[150], arc(100, 80), [12], arc(100, 90), [150]];
+  everyDrawing(flat, (corners, drawing) => assert.equal(corners.length, 1, drawing));
+});
+
+test("a slight change of radius is not worth a word", () => {
+  everyDrawing([[150], arc(55, 70), arc(45, 70), [150]], (corners, drawing) => {
+    assert.equal(corners.length, 1, drawing);
+    assert.equal(corners[0].change, null, drawing);
+  });
+});
+
+test("carelessly drawn roads keep their corners and gain none", () => {
+  const segments = [
+    [200], arc(15, 90), [120], arc(12, -180), [150], arc(40, 70), [100], arc(70, -80), [300],
+    arc(25, 60), arc(25, -60), [200],
+  ];
+  for (const decimals of [5, 6]) {
+    let wrong = 0;
+    for (const spacing of [2, 4, 8]) {
+      for (let seed = 1; seed <= 25; seed += 1) {
+        for (const straightSpacing of [Infinity, 20]) {
+          const drawn = messyPoints(segments, { spacing, straightSpacing, decimals, seed });
+          if (dirs(drawn) !== "RLRLRL") wrong += 1;
+        }
+      }
+    }
+    assert.ok(wrong <= 1, `${wrong} of 150 wrong at ${decimals} decimals`);
+  }
 });
 
 const STAGE = [

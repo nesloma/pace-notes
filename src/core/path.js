@@ -1,12 +1,24 @@
-import { clamp, distance, heading, offset } from "./geo.js";
+import { clamp, distance, heading, offset, turnBetween } from "./geo.js";
+
+// Drawn points closer than this are one point: over so short a leg, rounding and
+// drawing error turn the heading by anything up to a full reversal.
+const MIN_LEG = 2; // metres
+
+// Where separately planned legs are joined, the line can run past the join and
+// come back. Two reversals this close together are that, not a road.
+const OVERSHOOT = 15; // metres
+const REVERSAL = 150; // degrees
+
+const SAME_PLACE = 15; // metres along the path
 
 /** A polyline measured by `s`, the distance in metres from its start. */
 export function buildPath(rawPoints) {
   const points = [];
   for (const point of rawPoints) {
     if (!Number.isFinite(point?.[0]) || !Number.isFinite(point?.[1])) continue;
-    if (points.length && distance(points.at(-1), point) < 0.5) continue;
+    if (points.length && distance(points.at(-1), point) < MIN_LEG) continue;
     points.push([point[0], point[1]]);
+    dropOvershoot(points);
   }
   if (points.length < 2) throw new RangeError("A path needs at least two distinct points.");
 
@@ -17,6 +29,27 @@ export function buildPath(rawPoints) {
     headings.push(heading(points[i - 1], points[i]));
   }
   return { points, s, headings, length: s.at(-1) };
+}
+
+/** Cuts out an overshoot that the last point has just completed. */
+function dropOvershoot(points) {
+  const reverses = (i) => {
+    const [a, b, c] = [points[i - 1], points[i], points[i + 1]];
+    return Math.abs(turnBetween(heading(a, b), heading(b, c))) > REVERSAL;
+  };
+  let back = points.length - 2; // where the line turns forwards again
+  while (back > 1 && reverses(back)) {
+    let tip = back;
+    let length = 0;
+    do {
+      length += distance(points[tip], points[tip - 1]);
+      tip -= 1;
+    } while (tip > 0 && length <= OVERSHOOT && !reverses(tip));
+    if (tip === 0 || length > OVERSHOOT) return;
+    points.splice(tip, back - tip);
+    if (distance(points[tip - 1], points[tip]) < MIN_LEG) points.splice(tip, 1);
+    back = points.length - 2;
+  }
 }
 
 /** Position and heading at distance `at`. */
@@ -60,12 +93,17 @@ export function placesNear(path, point, reach) {
       s: path.s[i] + (path.s[i + 1] - path.s[i]) * t,
       lateral: Math.hypot(a.x + dx * t, a.y + dy * t),
       heading: path.headings[i],
+      inside: t > 0 && t < 1,
     });
   }
-  return feet.filter(
-    (foot, i) =>
-      foot.lateral <= reach &&
-      foot.lateral <= (feet[i - 1]?.lateral ?? Infinity) &&
-      foot.lateral < (feet[i + 1]?.lateral ?? Infinity),
-  );
+  // Of neighbouring segments only the nearest counts, unless the point is beside
+  // both, far apart along the road: the two legs of a U-turn or a sharp junction.
+  const yields = (foot, next) =>
+    next && !(foot.inside && Math.abs(next.s - foot.s) > SAME_PLACE);
+  return feet.filter((foot, i) => {
+    const [before, after] = [feet[i - 1], feet[i + 1]];
+    if (foot.lateral > reach) return false;
+    if (yields(foot, before) && before.lateral < foot.lateral) return false;
+    return !(yields(foot, after) && after.lateral <= foot.lateral);
+  });
 }

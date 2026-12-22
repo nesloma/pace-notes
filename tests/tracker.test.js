@@ -144,6 +144,16 @@ test("out and back on the same road", () => {
   }
 });
 
+test("out and back with the turn drawn as a single vertex", () => {
+  const out = [HOME, travel(HOME, 0, 600), travel(HOME, 0, 1200)];
+  const path = buildPath([...out, travel(HOME, 0.05, 600), HOME]);
+  for (const seed of SEEDS) {
+    const rows = track(path, cruise(path, { speed: 12 }), { noise: 5, seed });
+    check("out and back, one vertex", rows, { error: 45, on: 0.93, settle: 12 });
+    assert.ok(rows.at(-1).s > path.length - 40);
+  }
+});
+
 test("switchback legs close together", () => {
   for (const noise of [3, 8, 12]) {
     for (const seed of SEEDS) {
