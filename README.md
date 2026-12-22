@@ -1,63 +1,41 @@
 # Pace Notes
 
-A mobile-first browser app that plans driving routes, analyzes their geometry, and delivers rally-style curve callouts while tracking GPS progress.
+A co-driver in your phone. Pick a destination or ask for a winding loop, and it
+reads the road ahead from the map, turns it into rally-style pace notes, and
+speaks each one just early enough: "left 4 tightens 2, into right hairpin".
 
-## Live app
+Live: https://nesloma.github.io/pace-notes/
 
-https://nesloma.github.io/pace-notes/
-
-## Current capabilities
-
-- Native ES modules replace shared globals and script load-order dependencies.
-- `PaceNotesApp` owns the lifecycle for setup, routing, tracking, demo mode, recording, and teardown.
-- The pace-note engine creates conservative numerical or descriptive geometry drafts with stable corner identities and semantic modifiers.
-- Destination planning can compare provider alternatives and automatically choose a reasonably sized winding option.
-- Winding-loop discovery builds deterministic waypoint candidates around the current position, rejects obvious route artifacts, and ranks the remaining geometry near the requested length.
-- Route choices remain explicit previews until the driver selects one and starts tracking.
-- A parked recce editor lets the driver review, correct, annotate, or revert individual calls while preserving the generated geometry and manual provenance.
-- Routing is behind a provider-neutral interface; Mapbox is the current provider and can be replaced without coupling route planning to its response format.
-- The app is installable and its interface shell can reopen offline. Maps, geocoding, new routes, and live road information still require a network connection.
-- Curve, route-matching, scheduling, routing, session, recording, and winding logic are browser-independent and covered by Node tests.
-- Route progress uses cumulative distances and a hinted nearest-point search instead of repeatedly rescanning and resumming the whole route.
-- UI behavior is bound with event listeners; there are no inline handlers or inline styles.
-- Real GPS and demo telemetry use the same route-progress pipeline.
-- Mapbox requests have consistent error handling and cancellation.
-- The interface is rebuilt around phone safe areas, larger touch targets, and a stable two-row control dock.
-
-Winding scores describe route geometry only. They are not speed, difficulty, road-condition, or safety ratings.
-
-## Run locally
-
-The app has no build step. Serve the repository over HTTP so browser modules and geolocation work correctly:
+## Try it
 
 ```bash
-python3 -m http.server 8080
+npm start        # then open http://localhost:8080
 ```
 
-Open `http://localhost:8080`, provide a public Mapbox token, and allow location access.
+The demo stage needs nothing. Real routes need a public
+[Mapbox token](https://account.mapbox.com/access-tokens/), kept only in your browser,
+and location access.
 
-## Tests
+## How notes read
+
+Direction, then grade: **1** is the tightest, **6** the gentlest. A corner may be a
+*hairpin* or *square* (90°), may *tighten* or *open*, and may be *long*. Corners that
+come close together are read as one phrase: *into* (no gap), *and* (a short gap), or
+the metres between them.
+
+Notes are drafts from map geometry. They cannot see grip, surface, visibility or
+traffic. While parked you can correct them, and corrections come back on any later
+route over the same bend.
+
+## Development
+
+No build step and no dependencies. Needs Node 22 or newer for tests.
 
 ```bash
-npm test
+npm run validate   # syntax and tests
+npm run shell      # after adding or removing a file in src/, refresh the offline list
 ```
 
-The UI is smoke-tested at compact portrait and landscape phone sizes, including horizontal-overflow, scroll containment, and minimum touch-target checks.
-
-## Structure
-
-- `js/app.js` — application orchestration and lifecycle
-- `js/state.js` — centralized store and state shape
-- `js/curves.js` — pure multi-scale curve analysis
-- `js/utils.js` — geographic math and route indexing
-- `js/map.js` — Mapbox rendering and camera behavior
-- `js/routing.js` — provider-neutral routing facade and Mapbox adapter
-- `js/winding.js` — route-geometry ranking and round-trip waypoint generation
-- `js/recce.js` — validated manual review layers and profile-safe call re-rendering
-- `js/pwa.js` / `sw.js` — install registration and credential-safe app-shell caching
-- `js/tracking.js` — browser geolocation adapter
-- `js/demo.js` — distance-based demo simulation
-- `js/audio.js` — speech, beep, and haptic feedback
-- `js/session.js` — session metrics and wake lock
-- `js/recording.js` — JSON route recording/export
-- `js/ui.js` — DOM binding and rendering
+[docs/architecture.md](docs/architecture.md) describes how it fits together. The short
+version: `src/core/` is the co-driver, with no browser code in it so it can be ported to
+iOS; `src/services/` talks to the phone and Mapbox; `src/ui/` draws; `src/app.js` connects them.

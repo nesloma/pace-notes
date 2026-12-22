@@ -2,33 +2,24 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width,initial-scale=1,viewport-fit=cover"
-    />
-    <meta name="theme-color" content="#090b10" />
-    <link rel="manifest" href="manifest.webmanifest" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta
-      name="apple-mobile-web-app-status-bar-style"
-      content="black-translucent"
-    />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>Pace Notes</title>
-    <script src="https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.js"></script>
-    <link
-      rel="stylesheet"
-      href="https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.css"
-    />
-    <link rel="stylesheet" href="css/base.css" />
-    <link rel="stylesheet" href="css/hud.css" />
-    <link rel="stylesheet" href="css/controls.css" />
-    <link rel="stylesheet" href="css/modals.css" />
-    <link rel="stylesheet" href="css/accessibility.css" />
-    <link rel="stylesheet" href="css/discovery.css" />
-    <link rel="stylesheet" href="css/recce.css" />
+    <meta name="description" content="A co-driver in your phone. Rally-style pace notes for the road ahead." />
+    <meta name="theme-color" content="#121412" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Pace Notes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icons/pacenotes-icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="src/ui/base.css" />
+    <link rel="stylesheet" href="src/ui/screens.css" />
+    <link rel="stylesheet" href="src/ui/drive.css" />
   </head>
   <body>
-    <main id="app" class="app-shell" data-mode="idle"></main>
-    <script type="module" src="js/bootstrap.js"></script>
+    <div id="app"></div>
+    <noscript>Pace Notes needs JavaScript.</noscript>
+    <script type="module" src="src/app.js"></script>
   </body>
 </html>

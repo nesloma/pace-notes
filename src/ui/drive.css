@@ -1,0 +1,376 @@
+/*
+ * Read in under half a second: shape, grade, distance. Always dark. By day the
+ * sign is a filled block for sunlight; at night only its line is lit.
+ */
+.drive {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  background: var(--black);
+  color: var(--white);
+}
+
+.board {
+  padding-top: var(--top);
+}
+
+.calls {
+  container-type: inline-size; /* sizes below follow the board, whatever the notch takes */
+}
+
+.next-call {
+  --sign: min(44vw, 27vh, 210px);
+  display: grid;
+  grid-template-columns: var(--sign) minmax(0, 1fr);
+  align-items: center;
+}
+
+.sign {
+  background: var(--grade);
+  color: var(--black);
+}
+
+.next-call .sign {
+  width: var(--sign);
+  height: var(--sign);
+  padding: 4px;
+}
+
+.call-figures {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(var(--sign) * 0.05);
+  padding: 0 10px 0 14px;
+  white-space: nowrap;
+}
+
+.call-grade {
+  color: var(--grade);
+  font: 800 calc(var(--sign) * 0.66) / 0.8 var(--display);
+}
+
+/* "Hairpin" replaces the number; the shape beside it does the talking. */
+.call-grade.is-word {
+  font-size: min(calc(var(--sign) * 0.36), 11.5vw);
+  line-height: 1;
+}
+
+.call-grade.is-change {
+  font-size: min(calc(var(--sign) * 0.6), 20vw);
+}
+
+.call-distance {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  line-height: 1;
+}
+
+.call-distance b {
+  font: 800 calc(var(--sign) * 0.37) / 1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.call-distance small {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.call-line {
+  grid-column: 1 / -1;
+  padding: 7px 14px;
+  font-size: clamp(20px, 3.4vh, 28px);
+  font-weight: 700;
+  line-height: 1.15;
+  /* A long remark may take two lines, never push the map away. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.countdown {
+  grid-column: 1 / -1;
+  height: 7px;
+  background: #363c36;
+}
+
+.countdown i {
+  display: block;
+  height: 100%;
+  background: var(--grade);
+  transform-origin: left;
+}
+
+.next-call.is-clear {
+  grid-template-columns: 1fr;
+  min-height: calc(var(--sign) + 40px);
+  align-content: center;
+}
+
+.is-clear .sign,
+.is-clear .call-grade,
+.is-clear .countdown {
+  display: none;
+}
+
+.is-clear .call-line {
+  order: -1;
+}
+
+.later {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid #4b524b;
+}
+
+.later li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: clamp(58px, 9.5vh, 80px);
+  padding: 6px;
+}
+
+.later li + li {
+  border-left: 1px solid #4b524b;
+}
+
+.later .sign {
+  flex: none;
+  width: min(44px, 11.5vw);
+  aspect-ratio: 1;
+}
+
+.later b {
+  display: block;
+  color: var(--grade);
+  font: 800 28px/1 var(--display);
+}
+
+.later b.is-word {
+  font-size: min(17px, 4.1vw);
+}
+
+.later span {
+  display: block;
+  margin-top: 2px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.later .is-empty {
+  visibility: hidden;
+}
+
+@media (prefers-color-scheme: dark) {
+  .sign {
+    background: none;
+    color: var(--grade);
+    box-shadow: inset 0 0 0 4px var(--grade);
+  }
+
+  .later .sign {
+    box-shadow: inset 0 0 0 2px var(--grade);
+  }
+}
+
+/* --- When the notes cannot be trusted ------------------------------------ */
+
+.hold {
+  display: grid;
+  grid-template-columns: min(28vw, 130px) minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  min-height: calc(min(44vw, 27vh, 210px) + 60px);
+  padding: 16px;
+  border-bottom: 1px solid #4b524b;
+}
+
+.hold svg {
+  width: 100%;
+}
+
+.hold b {
+  display: block;
+  margin-bottom: 8px;
+  font: 800 clamp(38px, 12vw, 56px) / 1.02 var(--display);
+}
+
+.hold p {
+  font-size: 18px;
+  line-height: 1.25;
+}
+
+.hold[data-status="off"] {
+  background: var(--yellow);
+  color: var(--black);
+}
+
+.hold[data-status="wrong-way"] {
+  background: var(--red);
+}
+
+/* --- Controls ------------------------------------------------------------ */
+
+.control-bar {
+  padding: 8px calc(8px + var(--right)) calc(8px + var(--bottom)) calc(8px + var(--left));
+  border-top: 1px solid #4b524b;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.drive-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 68px;
+  padding: 0 8px;
+  background: #2a2f2a;
+  font-size: 19px;
+}
+
+.stop i {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background: var(--red);
+  outline: 2px solid var(--white);
+}
+
+.speed {
+  min-width: 78px;
+  text-align: center;
+  line-height: 1;
+}
+
+.speed b {
+  display: block;
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed small {
+  color: #a9b0a9;
+  font-size: 14px;
+}
+
+.controls.confirm {
+  grid-template-columns: 1fr 1fr;
+}
+
+.end {
+  background: var(--red);
+}
+
+@media (max-width: 350px) {
+  .drive-button {
+    gap: 7px;
+    font-size: 17px;
+  }
+}
+
+/* --- Landscape ----------------------------------------------------------- */
+
+@media (orientation: landscape) {
+  .drive {
+    grid-template: minmax(0, 1fr) auto / minmax(0, 54fr) minmax(0, 46fr);
+  }
+
+  .board {
+    grid-row: 1 / -1;
+    display: flex;
+    padding: var(--top) 0 var(--bottom) var(--left);
+    border-right: 1px solid #4b524b;
+  }
+
+  .calls,
+  .hold {
+    flex: 1;
+  }
+
+  .calls {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .next-call {
+    --sign: min(46cqw, 57vh);
+    flex: 1;
+    grid-template-rows: 1fr auto auto;
+  }
+
+  .next-call.is-clear {
+    grid-template-rows: auto auto;
+  }
+
+  .call-grade.is-word {
+    font-size: min(calc(var(--sign) * 0.4), 12cqw);
+  }
+
+  .call-grade.is-change {
+    font-size: calc(var(--sign) * 0.54);
+  }
+
+  .call-line {
+    font-size: clamp(20px, 6.4vh, 34px);
+  }
+
+  .later {
+    flex: none;
+    border: 0;
+  }
+
+  .later li {
+    height: clamp(60px, 19vh, 96px);
+  }
+
+  .hold {
+    grid-template-columns: 24% minmax(0, 1fr);
+    border: 0;
+  }
+
+  .hold b {
+    font-size: clamp(38px, 6.4vw, 72px);
+  }
+
+  .control-bar {
+    padding-left: 8px;
+  }
+}
+
+/* A small phone on its side: the icon and its state are enough. */
+@media (orientation: landscape) and (max-width: 700px) {
+  .drive-button {
+    font-size: 17px;
+  }
+
+  .drive-button .icon + span {
+    display: none;
+  }
+
+  .speed {
+    min-width: 68px;
+  }
+
+  .later .sign {
+    width: 34px;
+  }
+
+  .later b.is-word {
+    font-size: 13px;
+  }
+
+  .later b {
+    font-size: 23px;
+  }
+}

@@ -1,0 +1,524 @@
+/*
+ * Pace Notes looks like the paper it replaces: a rally roadbook. Parked
+ * screens are ruled white paper under a black header (black paper at night).
+ * The drive screen is always dark. Yellow is a control-board yellow and marks
+ * the one main action; red means stop or wrong way. Grade colours
+ * run red to blue and always sit beside their number.
+ */
+:root {
+  color-scheme: light dark;
+  --black: #121412;
+  --white: #fff;
+  --yellow: #ffd500;
+  --red: #e02b20;
+
+  --paper: #fff;
+  --ink: #121412;
+  --soft: #565c56;
+  --rule: #121412;
+  --wash: #eceeec;
+
+  --grade-1: #ff5247;
+  --grade-2: #ff8f3a;
+  --grade-3: #ffce3d;
+  --grade-4: #ecf3bd;
+  --grade-5: #93d7f2;
+  --grade-6: #5f9ff2;
+
+  --top: env(safe-area-inset-top, 0px);
+  --right: env(safe-area-inset-right, 0px);
+  --bottom: env(safe-area-inset-bottom, 0px);
+  --left: env(safe-area-inset-left, 0px);
+  --gutter: 16px;
+
+  /* Condensed faces ship with iOS, Android and Windows. Layout must survive without them. */
+  --display: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #121412;
+    --ink: #f3f5f3;
+    --soft: #a9b0a9;
+    --rule: #4b524b;
+    --wash: #262a26;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  background: var(--black);
+  color: var(--ink);
+  font: 17px/1.4 system-ui, -apple-system, sans-serif;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.slot {
+  flex: 1;
+  min-height: 0;
+}
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--paper);
+}
+
+h1:focus,
+h2:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 3px solid #2f7df6;
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* --- Controls ----------------------------------------------------------- */
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  min-height: 52px;
+  padding: 8px 18px;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: none;
+  font-weight: 700;
+  line-height: 1.15;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:active {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.primary {
+  background: var(--yellow);
+  color: var(--black);
+  border-color: var(--black);
+}
+
+.secondary {
+  border-color: var(--ink);
+}
+
+.quiet {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.icon-button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0;
+}
+
+.icon {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+.buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.buttons > * {
+  flex: 1;
+}
+
+.field {
+  width: 100%;
+  height: 52px;
+  padding: 0 14px;
+  border: 2px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  appearance: none;
+}
+
+.field::placeholder {
+  color: var(--soft);
+  opacity: 1;
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+.hint {
+  color: var(--soft);
+  font-size: 15px;
+}
+
+.choice {
+  border: 0;
+  padding: 0;
+}
+
+.choice legend,
+.remark > label,
+.token-form > label {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 15px;
+  color: var(--soft);
+}
+
+.choice-row {
+  display: flex;
+  border: 2px solid var(--rule);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.choice-row label {
+  position: relative;
+  flex: 1;
+  cursor: pointer;
+}
+
+.choice-row label + label {
+  border-left: 1px solid var(--rule);
+}
+
+.choice-row input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.choice-row span {
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  padding: 4px;
+  text-align: center;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.choice-row input:checked + span {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.choice-row input:focus-visible + span {
+  outline: 3px solid #2f7df6;
+  outline-offset: -4px;
+}
+
+.choice-row [data-grade] span {
+  box-shadow: inset 0 -8px var(--grade);
+  font-weight: 800;
+  font-size: 20px;
+}
+
+.choice-row [data-grade] input:checked + span {
+  background: var(--grade);
+  color: var(--black);
+  box-shadow: inset 0 0 0 4px var(--black);
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toggle input {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 60px;
+  height: 34px;
+  border: 2px solid var(--ink);
+  border-radius: 17px;
+  cursor: pointer;
+}
+
+.toggle input::after {
+  content: "";
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: 24px;
+  border-radius: 12px;
+  background: var(--ink);
+  transition: transform 0.15s;
+}
+
+.toggle input:checked {
+  background: var(--yellow);
+  border-color: var(--black);
+}
+
+.toggle input:checked::after {
+  background: var(--black);
+  transform: translateX(26px);
+}
+
+@media (prefers-color-scheme: dark) {
+  .toggle input:checked {
+    border-color: var(--yellow);
+  }
+}
+
+[data-grade="1"] { --grade: var(--grade-1); }
+[data-grade="2"] { --grade: var(--grade-2); }
+[data-grade="3"] { --grade: var(--grade-3); }
+[data-grade="4"] { --grade: var(--grade-4); }
+[data-grade="5"] { --grade: var(--grade-5); }
+[data-grade="6"] { --grade: var(--grade-6); }
+
+.tulip {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* --- Bars and notices --------------------------------------------------- */
+
+.top-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: calc(56px + var(--top));
+  padding: var(--top) calc(8px + var(--right)) 0 calc(8px + var(--left));
+  background: var(--black);
+  color: var(--white);
+  border-bottom: 1px solid #4b524b;
+}
+
+.top-bar h1 {
+  flex: 1;
+  padding: 0 8px;
+  font-size: 21px;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice {
+  flex: none;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px calc(8px + var(--right)) calc(8px + var(--bottom)) calc(16px + var(--left));
+  background: var(--yellow);
+  color: var(--black);
+  font-weight: 600;
+}
+
+.notice.is-shown {
+  display: flex;
+}
+
+.notice-text {
+  flex: 1;
+}
+
+.notice.is-busy .notice-text {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.notice.is-busy .notice-text::before {
+  content: "";
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 4px solid var(--black);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: turn 0.9s linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* --- Sheets ------------------------------------------------------------- */
+
+.sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: calc(100dvh - var(--top) - 12px);
+  margin: auto auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px 14px 0 0;
+  background: var(--paper);
+  color: var(--ink);
+  overflow: hidden auto;
+}
+
+.sheet::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+
+.sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px calc(var(--gutter) + var(--right)) calc(16px + var(--bottom)) calc(var(--gutter) + var(--left));
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sheet-head h2 {
+  font-size: 23px;
+  line-height: 1.2;
+}
+
+.token-form {
+  display: grid;
+  gap: 4px;
+}
+
+.form-status {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.form-status.is-error::before {
+  content: "! ";
+  font-weight: 900;
+}
+
+/* --- Map ---------------------------------------------------------------- */
+
+.map-slot {
+  position: relative;
+  min-height: 0;
+  background: #1a1e1a;
+}
+
+.map-panel,
+.map-surface,
+.mapbox-map,
+.stage-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.stage-map {
+  display: block;
+  touch-action: none;
+}
+
+.recenter {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 60px;
+  padding: 0 22px;
+  transform: translateX(-50%);
+  background: var(--white);
+  color: var(--black);
+  border-color: var(--black);
+}
+
+.recenter:active {
+  transform: translate(-50%, 1px);
+}
+
+.map-car {
+  width: 34px;
+  height: 40px;
+  background: var(--black);
+  clip-path: polygon(50% 0, 100% 100%, 50% 80%, 0 100%);
+}
+
+.map-car::after {
+  content: "";
+  position: absolute;
+  inset: 8px 7px 7px;
+  background: var(--white);
+  clip-path: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation-duration: 3s !important;
+  }
+}
