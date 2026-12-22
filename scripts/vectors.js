@@ -4,12 +4,12 @@ import { writeFileSync } from "node:fs";
 import { findCorners } from "../src/core/corners.js";
 import { demoPoints } from "../src/core/demo-stage.js";
 import { Drive } from "../src/core/drive.js";
-import { travel } from "../src/core/geo.js";
+import { deg, travel } from "../src/core/geo.js";
 import { noteFor, WORDINGS } from "../src/core/notes.js";
 import { buildPath } from "../src/core/path.js";
 import { applyReviews, makeReview } from "../src/core/reviews.js";
 import { SimCar } from "../src/core/sim.js";
-import { arc, roadPoints } from "../tests/road.js";
+import { arc, messyPoints, roadPoints } from "../tests/road.js";
 
 const ROADS = {
   "hairpin after a two-point straight": [[300], arc(15, -178), [120]],
@@ -18,7 +18,38 @@ const ROADS = {
   "gentle road, nothing to say": [[300], arc(900, 25), [300]],
 };
 
-const roundTo = (value, places) => Number(value.toFixed(places));
+const OUT = [[400], arc(60, 70), [150], arc(20, -90), [250], arc(45, 60), [300]];
+const BACK = [...OUT].reverse().map(([length, radius]) => (radius ? [length, -radius] : [length]));
+
+/** Roads with the faults of real map data: name to points. */
+const FAULTY = {
+  "messy: uneven spacing, doubled points, five decimals": messyPoints(
+    [
+      [200], arc(15, 90), [120], arc(12, -180), [150], arc(40, 70), [100], arc(70, -80), [300],
+      arc(25, 60), arc(25, -60), [200],
+    ],
+    { spacing: 6, straightSpacing: 60, seed: 3 },
+  ),
+  "two legs joined with an overshoot, then a lane shift and a staggered junction": track(
+    [200, 0], [9, 0], [9, 180], [150, 0], [10.5, 18], [150, 0], [12, 90], [100, 0], [2.5, 60],
+  ),
+  "out and back, turning round on the spot": outAndBack(),
+};
+
+/** Points at the ends of [metres, compass heading] legs. */
+function track(...legs) {
+  const points = [[-121.06, 39.22]];
+  for (const [metres, compass] of legs) points.push(travel(points.at(-1), compass, metres));
+  return points;
+}
+
+function outAndBack() {
+  const out = roadPoints(OUT);
+  const compass = OUT.reduce((sum, [length, radius]) => sum + (radius ? deg(length / radius) : 0), 0);
+  return [...out, ...roadPoints(BACK, { start: out.at(-1), heading: compass + 180 }).slice(1)];
+}
+
+const roundTo = (value, places) => (value === null ? null : Number(value.toFixed(places)));
 const roundPoint = (point) => point.map((value) => roundTo(value, 7));
 
 function describe(points) {
@@ -31,7 +62,7 @@ function describe(points) {
 }
 
 /** A drive at 10 ticks a second. Each tick's `busy` lasts as long as the phrase text says. */
-function driveLog(name, points, { noise = 0, alter = (fix) => fix } = {}) {
+function driveLog(name, road, points, { noise = 0, alter = (fix) => fix } = {}) {
   const path = buildPath(points);
   const route = { name, kind: "demo", path, duration: null, corners: applyReviews(findCorners(path), []) };
   const car = new SimCar(route, { noise, seed: 7 });
@@ -55,20 +86,25 @@ function driveLog(name, points, { noise = 0, alter = (fix) => fix } = {}) {
     if (view.status !== statuses.at(-1)?.status) statuses.push({ time, status: view.status });
     if (view.status === "finished" || truth.finished) break;
   }
-  return { name, fixes, calls, statuses };
+  return { name, road, fixes, calls, statuses };
 }
 
 export function vectors() {
   const demo = demoPoints().map(roundPoint);
+  const faulty = Object.entries(FAULTY).map(([name, points]) => [name, points.map(roundPoint)]);
+  const [[messyName, messy], , [thereName, there]] = faulty;
+  const silent = (fix) => ({ ...fix, speed: null, heading: null });
   const bend = findCorners(buildPath(demo))[0];
   const review = makeReview(bend, { grade: 1, shape: null, remark: "gravel" });
   return {
-    about: "10 ticks per second from time 0; each fix is delivered on the tick matching its time; busy is always false.",
+    about:
+      "10 ticks per second from time 0; each fix is delivered on the tick matching its time; busy is always false. A drive's road is the one of that name under corners.",
     corners: [
       ...Object.entries(ROADS).map(([name, segments]) => {
         const points = roadPoints(segments).map(roundPoint);
         return { name, points, corners: describe(points) };
       }),
+      ...faulty.map(([name, points]) => ({ name, points, corners: describe(points) })),
       { name: "demo stage", points: demo, corners: describe(demo) },
     ],
     review: {
@@ -77,14 +113,17 @@ export function vectors() {
       note: noteFor(applyReviews(findCorners(buildPath(demo)), [review])[0], "numeric"),
     },
     drives: [
-      driveLog("clean", demo),
-      driveLog("noisy, with a tunnel", demo, {
+      driveLog("clean", "demo stage", demo),
+      driveLog("noisy, with a tunnel", "demo stage", demo, {
         noise: 5,
         alter: (fix, s) => (s > 1200 && s < 1500 ? null : fix),
       }),
-      driveLog("leaves the route", demo, {
+      driveLog("leaves the route", "demo stage", demo, {
         alter: (fix, s) => (s < 900 ? fix : { ...fix, point: travel(fix.point, 90, 400) }),
       }),
+      driveLog("noisy, on a messy road", messyName, messy, { noise: 4 }),
+      driveLog("no speed or heading, on a messy road", messyName, messy, { noise: 3, alter: silent }),
+      driveLog("noisy, out and back", thereName, there, { noise: 4 }),
     ],
   };
 }

@@ -13,7 +13,7 @@ import { placesNear, pointAt } from "./path.js";
 const FIT_LIMIT = 10; // a place that explains a fix worse than this is not a match
 const MISS = 8; // cost of ignoring a fix and coasting
 const JUMP = 22; // cost of appearing somewhere unrelated
-const FLIP = 15; // cost of turning round
+const FLIP = 20; // cost of turning round: more than two missed fixes, as when the route itself turns round
 const AGAINST = 3; // cost of starting out against the route...
 const AGAINST_PER_FIX = 0.3; // ...and of carrying on that way
 const NOT_AT_START = 3; // cost of first appearing far along the route

@@ -26,13 +26,21 @@ const STEP = 2; // metres between heading samples
 const SMOOTHING = 14; // metres
 const ARC_ERROR = 3; // metres an arc may stray before it is split in two
 const ARC_DRIFT = 0.01; // plus this per metre of arc, as heading noise adds up
+const SWERVE_ERROR = 5; // the same for a slight swerve that ends heading as it began: a lane shift...
+const SHARP_SWERVE_ERROR = 2; // ...and for a sharp one: a staggered junction, a small roundabout
+const SAME_HEADING = 10; // degrees between its ends that still make it a swerve
+const SHARP = 17; // degrees off that heading that make it sharp
 const CHANGE_ERROR = 2; // times that before a corner counts as changing radius
+const CHANGE_RATIO = 1.7; // and how much the radius must differ to be worth saying
 const BENDING = 1 / 400; // curvature above which the road counts as turning
 const VALLEY = 0.6; // an arc with less than this share of both neighbours' curvature separates them
 const MIN_ARC = 10; // metres, the shortest arc a radius is measured over
 const MIN_ANGLE = 14; // degrees in a corner
 const MIN_PART = 12; // degrees in a part of a corner that gets its own grade
 const LONG = 90; // metres
+const END_SHIFT = 3; // metres; a turn that moves the route less than this before it ends is noise
+const ABOUT_TURN = 175; // degrees at one vertex
+const DOUBLED_BACK = 1; // metres between the legs of a U-turn on the spot
 
 /** Upper radius in metres for grades 1 (tightest) to 6 (gentlest). */
 export const GRADE_RADII = [20, 32, 50, 80, 130, 260];
@@ -45,14 +53,20 @@ export function gradeForRadius(radius) {
 export function findCorners(path) {
   const curvature = smooth(curvatureAlong(path), Math.round(SMOOTHING / STEP));
   const headings = prefixSums(curvature).map((sum) => sum * STEP);
-  return bends(fitArcs(headings))
+  return bends(fitArcs(headings), headings)
     .map((arcs) => {
       const turn = arcs.reduce((sum, arc) => sum + arc.turn, 0);
       const parts = partsOf(arcs, headings).map((arc) => sharpen(arc, curvature));
       return describeBend(path, turn, parts);
     })
-    .filter(Boolean)
+    .filter((corner) => corner && !isLooseEnd(path, corner))
     .map((corner, i) => ({ id: `c${i + 1}`, ...corner }));
+}
+
+/** A turn so near either end of the route that hardly any road goes the new way. */
+function isLooseEnd(path, { apex, angle }) {
+  const leg = Math.min(apex, path.length - apex);
+  return leg * Math.sin(rad(Math.min(angle, 90))) < END_SHIFT;
 }
 
 /** Curvature in radians per metre, right positive, for each STEP of the road. */
@@ -68,6 +82,9 @@ function curvatureAlong(path) {
       turnBetween(chordHeading(path, i, j), chordHeading(path, j, l)),
     );
     if (Math.abs(turn) < 1e-6) continue;
+    // Turning round on the spot is not a bend, and could be to either side.
+    const doubledBack = Math.min(before, after) * Math.sin(Math.abs(turn)) < DOUBLED_BACK;
+    if (Math.abs(turn) > rad(ABOUT_TURN) && doubledBack) continue;
 
     // A rounded corner strays reach * tan(turn / 4) from its drawn vertex. If
     // the drawing is accurate, that bounds how gradual the turn can be.
@@ -170,7 +187,7 @@ const degreesIn = (arc) => Math.abs(deg(arc.turn));
 
 /**
  * How far sideways one arc would move this stretch of road, as a multiple of
- * what is allowed, and the sample where its heading is most wrong.
+ * what is allowed there, and the sample where its heading is most wrong.
  */
 function compareToArc(headings, from, to) {
   const perSample = (headings[to] - headings[from]) / (to - from);
@@ -187,24 +204,30 @@ function compareToArc(headings, from, to) {
       split = i;
     }
   }
-  return { error: furthest / (ARC_ERROR + ARC_DRIFT * (to - from) * STEP), split };
+  const isSwerve = Math.abs(headings[to] - headings[from]) < rad(SAME_HEADING);
+  const swerveError = worst > rad(SHARP) ? SHARP_SWERVE_ERROR : SWERVE_ERROR;
+  const allowed = (isSwerve ? swerveError : ARC_ERROR) + ARC_DRIFT * (to - from) * STEP;
+  return { error: furthest / allowed, split };
 }
 
 /** Groups of consecutive arcs that bend the same way. */
-function bends(arcs) {
+function bends(arcs, headings) {
   const found = [];
   let previous = 0;
   arcs.forEach((arc, i) => {
     const curvature = curvatureOf(arc);
     const side = Math.abs(curvature) < BENDING ? 0 : Math.sign(curvature);
     // Two corners stay two if the road clearly straightens between them, even
-    // when what is left of the straight still bends a little.
-    const isValley = [arcs[i - 1], arcs[i + 1]].every(
+    // when what is left of the straight still bends a little. But a flat spot in
+    // a bend that one arc fits is only the drawing.
+    const [before, after] = [arcs[i - 1], arcs[i + 1]];
+    const isFlatter = [before, after].every(
       (next) =>
         next &&
         degreesIn(next) >= MIN_ANGLE &&
         Math.abs(curvature) < VALLEY * side * curvatureOf(next),
     );
+    const isValley = isFlatter && compareToArc(headings, before.from, after.to).error > 1;
     if (side && !isValley) {
       if (side === previous) found.at(-1).push(arc);
       else found.push([arc]);
@@ -278,12 +301,14 @@ function describeBend(path, turn, parts) {
   let grade = tightGrade;
   let change = null;
   if (!shape) {
-    const firstGrade = gradeForRadius(radiusOf(graded[0])) ?? 6;
-    const lastGrade = gradeForRadius(radiusOf(graded.at(-1))) ?? 6;
-    if (firstGrade > tightGrade) {
+    const first = radiusOf(graded[0]);
+    const last = radiusOf(graded.at(-1));
+    const firstGrade = gradeForRadius(first) ?? 6;
+    const lastGrade = gradeForRadius(last) ?? 6;
+    if (firstGrade > tightGrade && first > CHANGE_RATIO * radius) {
       grade = firstGrade;
       change = { kind: "tightens", grade: tightGrade };
-    } else if (lastGrade > tightGrade) {
+    } else if (lastGrade > tightGrade && last > CHANGE_RATIO * radius) {
       change = { kind: "opens", grade: lastGrade };
     }
   }
