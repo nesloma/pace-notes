@@ -53,14 +53,14 @@ Fix     = { point, accuracy /* m */, speed /* m/s or null */, heading /* deg or 
 | File | Exports |
 | --- | --- |
 | `geo.js` | `rad deg clamp turnBetween offset distance heading travel` |
-| `path.js` | `buildPath(points)`, `pointAt(path, s)`, `slice(path, from, to)`, `placesNear(path, point, reach)` |
+| `path.js` | `buildPath(points)` (merges points under 2 m apart, cuts small overshoots), `pointAt(path, s)`, `slice(path, from, to)`, `placesNear(path, point, reach)` |
 | `corners.js` | `findCorners(path)`, `gradeForRadius(r)`, `GRADE_RADII` |
 | `notes.js` | `noteFor(corner, wording, { brief })`, `phraseFor(corners, wording)`, `speechSeconds(text)`, `WORDINGS = ["numeric","descriptive"]` |
 | `reviews.js` | `makeReview(corner, changes)`, `applyReviews(corners, reviews)`, `putReview(reviews, review)`, `removeReview(reviews, corner)`, `reviewFor(reviews, corner)` |
 | `caller.js` | `class Caller` |
 | `tracker.js` | `class Tracker` |
 | `drive.js` | `class Drive` ties tracker and caller together, plus trip stats |
-| `planner.js` | `curviness(route)`, `retraced(path)`, `pickRoute(routes, preferWinding)`, `loopWaypoints(...)`, `rankLoops(routes, targetLength)` |
+| `planner.js` | `curviness(route)`, `retraced(path)`, `pickRoute(routes, preferWinding)`, `loopWaypoints(...)`, `trimSpurs(points)`, `rankLoops(routes, targetLength)` |
 | `sim.js` | `class SimCar(route)`: a simulated car that emits fixes |
 | `demo-stage.js` | `demoPoints()` |
 
@@ -146,20 +146,23 @@ changes = { dir, grade, shape, remark, muted }   // any subset
 `stage-map.js` (canvas, no network, always works) and `mapbox-map.js` (loaded on demand when
 there is a token). The demo always uses `stage-map.js`.
 
-## Porting to iOS
+## The iPhone app
 
-`src/core/` becomes a Swift package, file for file. `spec/vectors.json` holds inputs with
-this engine's exact answers (corners, notes, a review, whole drives); the Swift port is right
-when it reproduces them. After an intended engine change, run `npm run vectors` and
-review the diff.
+`ios/PaceNotesCore` is `src/core/` in Swift, file for file, and must give the same answers.
+`spec/vectors.json` holds them: corners, notes, a review, and whole drives. After an intended
+engine change, run `npm run vectors`, review the diff, and change both engines together.
 
-| Here | iOS |
+`ios/PaceNotes` is the app. Its look and wording are specified in `ios-design.md`.
+
+| Part | Does |
 | --- | --- |
-| `location.js` | Core Location, which also keeps working with the screen locked |
-| `voice.js` | `AVSpeechSynthesizer` with audio ducking over music |
-| `mapbox.js`, `ui/map/` | MapKit search, directions and map (no user token), or the Mapbox SDKs |
-| `storage.js` | files or SwiftData |
-| `ui/` | SwiftUI, one view per screen |
+| `AppModel` | All state and actions; the ten-times-a-second drive loop |
+| `Planner` | Places and lengths into routes with notes |
+| `Services/` | Core Location, speech, MapKit search and directions, storage, recordings |
+| `Parts/RouteMap` | The map: whole route, or following the car |
+| `Screens/` | One file per screen |
 
-Check that MapKit's route geometry is as detailed as Mapbox's before committing to it:
-the notes are only as good as the line they are read from.
+MapKit has no stops along the way, so a loop is four routes joined end to end. Each leg ignores
+which way the car arrived, so `trimSpurs` then cuts the there-and-back detours, and building
+the path cleans up small overshoots at the joins. Apple limits how often an app may ask, so
+legs are requested one at a time and the search ends at the first good loop.

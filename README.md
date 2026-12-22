@@ -6,6 +6,14 @@ speaks each one just early enough: "left 4 tightens 2, into right hairpin".
 
 Live: https://nesloma.github.io/pace-notes/
 
+## iPhone app
+
+Open `ios/PaceNotes.xcodeproj` in Xcode 16 or later. Under **Signing & Capabilities**, pick your
+team (and change the bundle identifier if Xcode says it is taken), then run it on your phone.
+It needs iOS 17. There are no keys or accounts to set up: maps, search and routes come from Apple.
+
+Every push builds the app on GitHub and saves a screenshot of each screen with the run.
+
 ## Try it
 
 ```bash
