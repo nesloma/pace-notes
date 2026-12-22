@@ -1,0 +1,32 @@
+name: iOS
+
+on:
+  push:
+    paths: ["ios/**", "spec/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - run: swift test --package-path ios/PaceNotesCore
+
+  app:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build for the simulator
+        run: >
+          xcodebuild build -project ios/PaceNotes.xcodeproj -scheme PaceNotes
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO -quiet
