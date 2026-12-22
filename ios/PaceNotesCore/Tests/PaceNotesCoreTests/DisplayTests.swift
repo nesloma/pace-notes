@@ -31,8 +31,9 @@ final class DisplayTests: XCTestCase {
         for corner in findCorners(path) {
             let sign = Sign(corner, on: path)
             XCTAssertGreaterThan(sign.ball.y, sign.road.map(\.y).min()!, "\(corner.id): starts at the bottom")
-            let side = sign.road[sign.road.count / 2...].map(\.x).reduce(0, +) / Double(sign.road.count - sign.road.count / 2)
-            XCTAssertEqual(side > sign.ball.x, corner.dir == .right, corner.id)
+            let half = sign.road.suffix(sign.road.count / 2)
+            let middle: Double = half.reduce(0.0) { $0 + $1.x } / Double(half.count)
+            XCTAssertEqual(middle > sign.ball.x, corner.dir == .right, corner.id)
         }
     }
 

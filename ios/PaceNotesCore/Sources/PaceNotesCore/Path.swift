@@ -1,5 +1,16 @@
 import Foundation
 
+// Drawn points closer than this are one point: over so short a leg, rounding and
+// drawing error turn the heading by anything up to a full reversal.
+private let minLeg = 2.0 // metres
+
+// Where separately planned legs are joined, the line can run past the join and
+// come back. Two reversals this close together are that, not a road.
+private let overshoot = 15.0 // metres
+private let reversal = 150.0 // degrees
+
+private let samePlace = 15.0 // metres along the path
+
 /// A polyline measured by `s`, the distance in metres from its start.
 public struct Path: Sendable {
     public struct Place: Sendable {
@@ -12,6 +23,8 @@ public struct Path: Sendable {
         /// Metres to the side.
         var lateral: Double
         var heading: Double
+        /// Beside the segment, not off one of its ends.
+        var inside: Bool
     }
 
     public let points: [Point]
@@ -25,8 +38,9 @@ public struct Path: Sendable {
     public init?(_ rawPoints: [Point]) {
         var points: [Point] = []
         for point in rawPoints where point.longitude.isFinite && point.latitude.isFinite {
-            if let last = points.last, distance(last, point) < 0.5 { continue }
+            if let last = points.last, distance(last, point) < minLeg { continue }
             points.append(point)
+            dropOvershoot(&points)
         }
         if points.count < 2 { return nil }
 
@@ -80,14 +94,41 @@ public struct Path: Sendable {
             feet.append(Nearby(
                 s: s[i] + (s[i + 1] - s[i]) * t,
                 lateral: hypot(a.x + dx * t, a.y + dy * t),
-                heading: headings[i]))
+                heading: headings[i],
+                inside: t > 0 && t < 1))
             a = b
         }
+        // Of neighbouring segments only the nearest counts, unless the point is beside
+        // both, far apart along the road: the two legs of a U-turn or a sharp junction.
+        func yields(_ foot: Nearby, to next: Nearby) -> Bool {
+            !(foot.inside && abs(next.s - foot.s) > samePlace)
+        }
         return feet.indices.filter { i in
-            let lateral = feet[i].lateral
-            return lateral <= reach
-                && (i == 0 || lateral <= feet[i - 1].lateral)
-                && (i == feet.count - 1 || lateral < feet[i + 1].lateral)
+            let foot = feet[i]
+            if foot.lateral > reach { return false }
+            if i > 0, feet[i - 1].lateral < foot.lateral, yields(foot, to: feet[i - 1]) { return false }
+            if i < feet.count - 1, feet[i + 1].lateral <= foot.lateral, yields(foot, to: feet[i + 1]) { return false }
+            return true
         }.map { feet[$0] }
+    }
+}
+
+/// Cuts out an overshoot that the last point has just completed.
+private func dropOvershoot(_ points: inout [Point]) {
+    func reverses(_ i: Int) -> Bool {
+        abs(turnBetween(heading(points[i - 1], points[i]), heading(points[i], points[i + 1]))) > reversal
+    }
+    var back = points.count - 2 // where the line turns forwards again
+    while back > 1 && reverses(back) {
+        var tip = back
+        var length = 0.0
+        repeat {
+            length += distance(points[tip], points[tip - 1])
+            tip -= 1
+        } while tip > 0 && length <= overshoot && !reverses(tip)
+        if tip == 0 || length > overshoot { return }
+        points.removeSubrange(tip..<back)
+        if distance(points[tip - 1], points[tip]) < minLeg { points.remove(at: tip) }
+        back = points.count - 2
     }
 }

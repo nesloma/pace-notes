@@ -1,10 +1,8 @@
 import MapKit
 import PaceNotesCore
 
-struct Place: Identifiable, Hashable {
-    let id = UUID()
+struct Place {
     var name: String
-    var detail: String
     var point: Point
 }
 
@@ -14,34 +12,30 @@ struct Road {
     var duration: Double
 }
 
-enum RoadProblem: LocalizedError {
-    case nothingFound(String), noRoute, busy, offline
-
-    var errorDescription: String? {
-        switch self {
-        case .nothingFound(let text): "Nothing found for “\(text)”."
-        case .noRoute: "No road route from here to there."
-        case .busy: "Apple Maps is limiting requests. Wait a minute and try again."
-        case .offline: "No connection. You need one to plan a route, but not to drive it."
-        }
-    }
-}
-
 /// Search and directions from Apple Maps.
 struct Roads {
-    func search(_ text: String, near point: Point) async throws -> [Place] {
+    /// The best match for typed text.
+    func find(_ text: String, near point: Point) async throws -> Place {
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = text
         request.region = MKCoordinateRegion(
             center: point.coordinate, latitudinalMeters: 100_000, longitudinalMeters: 100_000)
+        return try await first(request, name: text)
+    }
+
+    /// The place behind a suggestion.
+    func find(_ suggestion: MKLocalSearchCompletion) async throws -> Place {
+        try await first(MKLocalSearch.Request(completion: suggestion), name: suggestion.title)
+    }
+
+    private func first(_ request: MKLocalSearch.Request, name: String) async throws -> Place {
         do {
-            let found = try await MKLocalSearch(request: request).start().mapItems
-            if found.isEmpty { throw RoadProblem.nothingFound(text) }
-            return found.map { item in
-                Place(name: item.name ?? text, detail: item.placemark.title ?? "", point: Point(item.placemark.coordinate))
+            guard let item = try await MKLocalSearch(request: request).start().mapItems.first else {
+                throw PlanIssue.placeNotFound
             }
+            return Place(name: item.name ?? name, point: Point(item.placemark.coordinate))
         } catch {
-            throw explain(error, notFound: .nothingFound(text))
+            throw explain(error, notFound: .placeNotFound)
         }
     }
 
@@ -63,13 +57,16 @@ struct Roads {
         }
     }
 
-    private func explain(_ error: Error, notFound: RoadProblem) -> Error {
-        if error is CancellationError || error is RoadProblem { return error }
+    private func explain(_ error: Error, notFound: PlanIssue) -> Error {
+        if error is CancellationError || error is PlanIssue { return error }
         switch (error as? MKError)?.code {
-        case .loadingThrottled: return RoadProblem.busy
+        case .loadingThrottled: return PlanIssue.busy
         case .placemarkNotFound, .directionsNotFound: return notFound
-        default: return RoadProblem.offline
+        default: break
         }
+        let underlying = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError
+        let isNetwork = [error as NSError, underlying].contains { $0?.domain == NSURLErrorDomain }
+        return isNetwork ? PlanIssue.offline : PlanIssue.failed
     }
 }
 

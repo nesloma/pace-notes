@@ -13,20 +13,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  engine:
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-      - run: swift test --package-path ios/PaceNotesCore
-
   app:
-    runs-on: macos-15
-    timeout-minutes: 20
+    runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
+
+      - name: Test the engine
+        run: swift test --package-path ios/PaceNotesCore
+
       - name: Build for the simulator
-        run: >
-          xcodebuild build -project ios/PaceNotes.xcodeproj -scheme PaceNotes
-          -destination 'generic/platform=iOS Simulator' -derivedDataPath build
-          CODE_SIGNING_ALLOWED=NO -quiet
+        run: |
+          set -o pipefail
+          xcodebuild build -project ios/PaceNotes.xcodeproj -scheme PaceNotes \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO | grep -E "error|warning: |BUILD"
+
+      - name: Take screenshots
+        run: ios/screenshots.sh build/Build/Products/Debug-iphonesimulator/PaceNotes.app shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+          if-no-files-found: ignore

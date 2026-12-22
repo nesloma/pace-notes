@@ -1,0 +1,380 @@
+import MapKit
+import PaceNotesCore
+import SwiftUI
+
+/// Apple's map with the route drawn on it: all of it, or following the car.
+struct RouteMap: UIViewRepresentable {
+    struct Car: Equatable {
+        var point: Point
+        var heading: Double
+        var speed: Double
+        var accuracy: Double
+        /// False when the place on the route is not known: no arrow then, only a rough position.
+        var isSure: Bool
+    }
+
+    let route: Route
+    /// Corners that get a marker. Nil means every one that is called.
+    var marked: [String]?
+    var follows = false
+    var car: Car?
+    /// Turned off when the person moves the map.
+    var isFollowing: Binding<Bool> = .constant(true)
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = LaidOutMap()
+        let look = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+        look.pointOfInterestFilter = .excludingAll
+        map.preferredConfiguration = look
+        map.showsCompass = false
+        map.isPitchEnabled = false
+        map.delegate = context.coordinator
+        if follows { map.overrideUserInterfaceStyle = .dark }
+        context.coordinator.attach(map, follows: follows)
+        return map
+    }
+
+    func updateUIView(_ map: MKMapView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.isFollowing = isFollowing
+        coordinator.reduceMotion = reduceMotion
+        coordinator.show(route)
+        coordinator.mark(marked)
+        coordinator.move(car)
+    }
+
+    static func dismantleUIView(_ map: MKMapView, coordinator: Coordinator) { coordinator.detach() }
+}
+
+private final class LaidOutMap: MKMapView {
+    var onLayout: (() -> Void)?
+    private var laidOut = CGSize.zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.size != laidOut {
+            laidOut = bounds.size
+            onLayout?()
+        }
+    }
+}
+
+private final class Stripe: MKMultiPolyline {
+    var color = UIColor.white
+    var width = 0.0
+    var cap = CGLineCap.round
+}
+
+private final class Marker: MKPointAnnotation {
+    enum Kind { case start, finish, corner(Corner), car, rough }
+    let kind: Kind
+
+    init(_ kind: Kind, _ point: Point) {
+        self.kind = kind
+        super.init()
+        coordinate = point.coordinate
+    }
+}
+
+extension RouteMap {
+    @MainActor
+    final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
+        var isFollowing: Binding<Bool> = .constant(true)
+        var reduceMotion = false
+
+        private weak var map: MKMapView?
+        private var follows = false
+        private var link: CADisplayLink?
+        private var route: Route?
+        private var marked: [String]?
+        private var cornerMarkers: [Marker] = []
+        private var carMarker: Marker?
+        private var roughCircle: MKCircle?
+
+        private var car: Car?
+        private var shown: (point: Point, heading: Double, ahead: Double)? // eases towards `car`
+        private var lastFrame = 0.0
+        private var metresPerAltitude = 0.5 // height of the visible map per metre of camera distance
+
+        func attach(_ map: MKMapView, follows: Bool) {
+            self.map = map
+            self.follows = follows
+            (map as? LaidOutMap)?.onLayout = { [weak self] in
+                guard let self, !follows || car == nil else { return }
+                showAll()
+            }
+            guard follows else { return }
+            for gesture in [UIPanGestureRecognizer(), UIPinchGestureRecognizer(), UIRotationGestureRecognizer()] {
+                gesture.addTarget(self, action: #selector(touched))
+                gesture.delegate = self
+                map.addGestureRecognizer(gesture)
+            }
+            let link = CADisplayLink(target: self, selector: #selector(frame))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+
+        /// The display link holds on to this object until stopped.
+        func detach() { link?.invalidate() }
+
+        @objc private func touched(_ gesture: UIGestureRecognizer) {
+            if gesture.state == .began { isFollowing.wrappedValue = false }
+        }
+
+        func gestureRecognizer(
+            _ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool { true }
+
+        // MARK: The route
+
+        func show(_ route: Route) {
+            guard let map else { return }
+            if let old = self.route, old.path.points == route.path.points, old.corners == route.corners { return }
+            let isNewRoad = self.route?.path.points != route.path.points
+            self.route = route
+            map.removeOverlays(map.overlays)
+            map.removeAnnotations(map.annotations)
+            roughCircle = nil
+            carMarker = nil
+
+            let road = [MKPolyline(route.path.points)]
+            let (casing, width) = follows ? (20.0, 14.0) : (11, 7)
+            var stripes = [
+                stripe(road, UIColor(0x121412), casing, .round),
+                stripe(road, .white, width, .round),
+            ]
+            let called = route.corners.filter { !$0.muted }
+            for (grade, corners) in Dictionary(grouping: called, by: \.tightGrade) {
+                let bends = corners.map { MKPolyline(route.path.slice(from: $0.entry, to: $0.exit)) }
+                stripes.append(stripe(bends, .grade(grade), width, .butt))
+            }
+            map.addOverlays(stripes, level: .aboveRoads)
+            let points = route.path.points
+            map.addAnnotations([Marker(.start, points[0]), Marker(.finish, points[points.count - 1])])
+            cornerMarkers = called.map { Marker(.corner($0), $0.at) }
+            marked = []
+            if isNewRoad { showAll() }
+        }
+
+        private func stripe(_ lines: [MKPolyline], _ color: UIColor, _ width: Double, _ cap: CGLineCap) -> Stripe {
+            let stripe = Stripe(lines)
+            (stripe.color, stripe.width, stripe.cap) = (color, width, cap)
+            return stripe
+        }
+
+        func mark(_ ids: [String]?) {
+            guard let map, ids != marked else { return }
+            marked = ids
+            map.removeAnnotations(cornerMarkers)
+            map.addAnnotations(cornerMarkers.filter { marker in
+                guard let ids, case .corner(let corner) = marker.kind else { return true }
+                return ids.contains(corner.id)
+            })
+        }
+
+        private func showAll() {
+            guard let map, let route, map.bounds.width > 0 else { return }
+            let rect = MKPolyline(route.path.points).boundingMapRect
+            let padding = UIEdgeInsets(top: 40, left: 40, bottom: 40, right: 40)
+            map.setVisibleMapRect(rect, edgePadding: padding, animated: false)
+        }
+
+        // MARK: The car
+
+        func move(_ car: Car?) {
+            guard let map, follows else { return }
+            let changed = car?.isSure != self.car?.isSure
+            let moved = car?.point != self.car?.point
+            self.car = car
+            if changed {
+                if let carMarker { map.removeAnnotation(carMarker) }
+                carMarker = car.map { Marker($0.isSure ? .car : .rough, $0.point) }
+                if let carMarker { map.addAnnotation(carMarker) }
+            }
+            guard changed || moved else { return }
+            if let roughCircle { map.removeOverlay(roughCircle) }
+            roughCircle = nil
+            if let car, !car.isSure {
+                let circle = MKCircle(center: car.point.coordinate, radius: max(car.accuracy, 10))
+                map.addOverlay(circle)
+                roughCircle = circle
+            }
+        }
+
+        /// Positions come ten times a second or less; the map glides between them.
+        @objc private func frame(_ link: CADisplayLink) {
+            let dt = min(0.1, link.timestamp - lastFrame)
+            if reduceMotion && link.timestamp - lastFrame < 1 { return }
+            lastFrame = link.timestamp
+            guard let map, let car, map.bounds.height > 0 else { return }
+
+            let ahead = min(900, max(250, car.speed * 14))
+            var now = shown ?? (car.point, car.heading, ahead)
+            if reduceMotion || distance(now.point, car.point) > 200 {
+                now = (car.point, car.heading, ahead)
+            } else {
+                let ease = 1 - exp(-dt / 0.2)
+                now.point.longitude += (car.point.longitude - now.point.longitude) * ease
+                now.point.latitude += (car.point.latitude - now.point.latitude) * ease
+                now.ahead += (ahead - now.ahead) * (1 - exp(-dt / 1.5))
+                // Below walking pace a heading means nothing.
+                if car.speed >= 2 { now.heading += turnBetween(now.heading, car.heading) * (1 - exp(-dt / 0.35)) }
+            }
+            shown = now
+            carMarker?.coordinate = now.point.coordinate
+
+            if isFollowing.wrappedValue {
+                let visible = now.ahead / 0.7 // the car sits 70% of the way down
+                map.camera = MKMapCamera(
+                    lookingAtCenter: travel(now.point, now.heading, visible * 0.2).coordinate,
+                    fromDistance: visible / metresPerAltitude, pitch: 0, heading: now.heading)
+                calibrate(map)
+            }
+            if let carMarker, car.isSure {
+                let turn = rad(turnBetween(map.camera.heading, now.heading))
+                map.view(for: carMarker)?.transform = CGAffineTransform(rotationAngle: turn)
+            }
+        }
+
+        private func rad(_ degrees: Double) -> Double { degrees * .pi / 180 }
+
+        /// Learns how much map a camera distance really shows.
+        private func calibrate(_ map: MKMapView) {
+            let middle = map.bounds.midX
+            let top = map.convert(CGPoint(x: middle, y: 0), toCoordinateFrom: map)
+            let bottom = map.convert(CGPoint(x: middle, y: map.bounds.height), toCoordinateFrom: map)
+            let ratio = distance(Point(top), Point(bottom)) / map.camera.centerCoordinateDistance
+            if ratio.isFinite && ratio > 0.1 && ratio < 3 { metresPerAltitude = ratio }
+        }
+
+        // MARK: Drawing
+
+        nonisolated func mapView(_ map: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            MainActor.assumeIsolated { renderer(for: overlay) }
+        }
+
+        private func renderer(for overlay: MKOverlay) -> MKOverlayRenderer {
+            if let stripe = overlay as? Stripe {
+                let renderer = MKMultiPolylineRenderer(multiPolyline: stripe)
+                renderer.strokeColor = stripe.color
+                renderer.lineWidth = stripe.width
+                renderer.lineCap = stripe.cap
+                renderer.lineJoin = .round
+                return renderer
+            }
+            let renderer = MKCircleRenderer(overlay: overlay)
+            renderer.fillColor = .white.withAlphaComponent(0.16)
+            renderer.strokeColor = .white
+            renderer.lineWidth = 2
+            renderer.lineDashPattern = [6, 6]
+            return renderer
+        }
+
+        nonisolated func mapView(_ map: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            MainActor.assumeIsolated { (annotation as? Marker).map { view(for: $0, on: map) } }
+        }
+
+        private func view(for marker: Marker, on map: MKMapView) -> MKAnnotationView {
+            let view = map.dequeueReusableAnnotationView(withIdentifier: "marker")
+                ?? MKAnnotationView(annotation: marker, reuseIdentifier: "marker")
+            view.annotation = marker
+            view.transform = .identity
+            view.collisionMode = .rectangle
+            view.displayPriority = .required
+            view.zPriority = .defaultUnselected
+            view.isEnabled = false
+            view.isAccessibilityElement = false
+            switch marker.kind {
+            case .start: view.image = .dot(16)
+            case .rough: view.image = .dot(18)
+            case .finish: view.image = .finish
+            case .car:
+                view.image = .car
+                view.zPriority = .max
+            case .corner(let corner):
+                view.image = .corner(corner.tightGrade, size: follows ? 32 : 26, text: follows ? 20 : 15)
+                // Where markers would overlap, MapKit keeps the higher priority: the tighter corner.
+                view.displayPriority = MKFeatureDisplayPriority(Float(900 - 100 * corner.tightGrade))
+            }
+            return view
+        }
+    }
+}
+
+private extension MKPolyline {
+    convenience init(_ points: [Point]) {
+        let coordinates = points.map(\.coordinate)
+        self.init(coordinates: coordinates, count: coordinates.count)
+    }
+}
+
+@MainActor
+private extension UIImage {
+    static func drawn(_ size: CGFloat, _ height: CGFloat? = nil, _ draw: (CGRect) -> Void) -> UIImage {
+        let size = CGSize(width: size, height: height ?? size)
+        return UIGraphicsImageRenderer(size: size).image { _ in draw(CGRect(origin: .zero, size: size)) }
+    }
+
+    static func dot(_ size: CGFloat) -> UIImage {
+        drawn(size) { box in
+            let circle = UIBezierPath(ovalIn: box.insetBy(dx: 1.5, dy: 1.5))
+            circle.lineWidth = 3
+            fill(circle, .white)
+        }
+    }
+
+    static let finish = drawn(24) { box in
+        UIColor.white.setFill()
+        UIBezierPath(roundedRect: box, cornerRadius: 4).fill()
+        UIColor(0x121412).setFill()
+        for i in stride(from: 0, to: 9, by: 2) {
+            UIRectFill(CGRect(x: 2 + CGFloat(i % 3) * 20 / 3, y: 2 + CGFloat(i / 3) * 20 / 3, width: 20 / 3, height: 20 / 3))
+        }
+        let border = UIBezierPath(roundedRect: box.insetBy(dx: 1, dy: 1), cornerRadius: 4)
+        border.lineWidth = 2
+        UIColor(0x121412).setStroke()
+        border.stroke()
+    }
+
+    static let car = drawn(50, 58) { box in
+        let arrow = UIBezierPath()
+        for (i, spot) in [(0, -26), (22, 26), (0, 13), (-22, 26)].enumerated() {
+            let point = CGPoint(x: box.midX + CGFloat(spot.0), y: box.midY + CGFloat(spot.1))
+            if i == 0 { arrow.move(to: point) } else { arrow.addLine(to: point) }
+        }
+        arrow.close()
+        arrow.lineWidth = 4
+        arrow.lineJoinStyle = .round
+        fill(arrow, .white)
+    }
+
+    private static var corners: [Int: UIImage] = [:]
+
+    static func corner(_ grade: Int, size: CGFloat, text: CGFloat) -> UIImage {
+        let key = grade * 100 + Int(size)
+        if let made = corners[key] { return made }
+        let image = drawn(size) { box in
+            let tile = UIBezierPath(roundedRect: box.insetBy(dx: 1, dy: 1), cornerRadius: 4)
+            tile.lineWidth = 2
+            fill(tile, .grade(grade))
+            let number = NSAttributedString(string: "\(grade)", attributes: [
+                .font: UIFont.systemFont(ofSize: text, weight: .heavy), .foregroundColor: UIColor(0x121412),
+            ])
+            let size = number.size()
+            number.draw(at: CGPoint(x: box.midX - size.width / 2, y: box.midY - size.height / 2))
+        }
+        corners[key] = image
+        return image
+    }
+
+    private static func fill(_ path: UIBezierPath, _ color: UIColor) {
+        color.setFill()
+        UIColor(0x121412).setStroke()
+        path.fill()
+        path.stroke()
+    }
+}

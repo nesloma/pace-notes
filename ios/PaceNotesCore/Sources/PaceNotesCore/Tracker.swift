@@ -10,7 +10,8 @@ import Foundation
 private let fitLimit = 10.0 // a place that explains a fix worse than this is not a match
 private let miss = 8.0 // cost of ignoring a fix and coasting
 private let jump = 22.0 // cost of appearing somewhere unrelated
-private let flip = 15.0 // cost of turning round
+// More than two missed fixes, as when the route itself turns round.
+private let flip = 20.0 // cost of turning round
 private let against = 3.0 // cost of starting out against the route...
 private let againstPerFix = 0.3 // ...and of carrying on that way
 private let notAtStart = 3.0 // cost of first appearing far along the route

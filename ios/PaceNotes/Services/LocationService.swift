@@ -4,17 +4,6 @@ import PaceNotesCore
 /// Seconds on the steady clock used for every fix and tick in a drive.
 func now() -> Double { ProcessInfo.processInfo.systemUptime }
 
-enum LocationProblem: LocalizedError {
-    case denied, noSignal
-
-    var errorDescription: String? {
-        switch self {
-        case .denied: "Pace Notes needs your location. Turn it on in Settings."
-        case .noSignal: "Can't find where you are. Move to a clearer view of the sky and try again."
-        }
-    }
-}
-
 /// GPS fixes for a drive, and a single position for planning.
 @MainActor
 final class LocationService: NSObject, CLLocationManagerDelegate {
@@ -42,11 +31,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
                         return location.coordinate
                     }
                 }
-                throw LocationProblem.noSignal
+                throw PlanIssue.noPosition
             }
             group.addTask {
                 try await Task.sleep(for: .seconds(15))
-                throw LocationProblem.noSignal
+                throw PlanIssue.noPosition
             }
             defer { group.cancelAll() }
             return try await group.next()!
@@ -77,7 +66,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
                 manager.requestWhenInUseAuthorization()
             }
         }
-        guard isAllowed else { throw LocationProblem.denied }
+        guard isAllowed else { throw PlanIssue.locationOff }
+        if manager.accuracyAuthorization == .reducedAccuracy { throw PlanIssue.imprecise }
     }
 
     private var isAllowed: Bool {

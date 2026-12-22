@@ -23,13 +23,22 @@ private let step = 2.0 // metres between heading samples
 private let smoothing = 14.0 // metres
 private let arcError = 3.0 // metres an arc may stray before it is split in two
 private let arcDrift = 0.01 // plus this per metre of arc, as heading noise adds up
+// The same for a slight swerve that ends heading as it began: a lane shift...
+private let swerveError = 5.0
+private let sharpSwerveError = 2.0 // ...and for a sharp one: a staggered junction, a small roundabout
+private let sameHeading = 10.0 // degrees between its ends that still make it a swerve
+private let sharp = 17.0 // degrees off that heading that make it sharp
 private let changeError = 2.0 // times that before a corner counts as changing radius
+private let changeRatio = 1.7 // and how much the radius must differ to be worth saying
 private let bending = 1.0 / 400 // curvature above which the road counts as turning
 private let valley = 0.6 // an arc with less than this share of both neighbours' curvature separates them
 private let minArc = 10.0 // metres, the shortest arc a radius is measured over
 private let minAngle = 14.0 // degrees in a corner
 private let minPart = 12.0 // degrees in a part of a corner that gets its own grade
 private let longCorner = 90.0 // metres
+private let endShift = 3.0 // metres; a turn that moves the route less than this before it ends is noise
+private let aboutTurn = 175.0 // degrees at one vertex
+private let doubledBack = 1.0 // metres between the legs of a U-turn on the spot
 
 /// Upper radius in metres for grades 1 (tightest) to 6 (gentlest).
 let gradeRadii = [20.0, 32, 50, 80, 130, 260]
@@ -59,13 +68,19 @@ private struct Part {
 public func findCorners(_ path: Path) -> [Corner] {
     let curvature = smooth(curvatureAlong(path), width: Int((smoothing / step).rounded()))
     let headings = prefixSums(curvature).map { $0 * step }
-    var corners = bends(fitArcs(headings)).compactMap { arcs in
+    var corners = bends(fitArcs(headings), headings).compactMap { arcs in
         let turn = arcs.reduce(0) { $0 + $1.turn }
         let parts = partsOf(arcs, headings).map { sharpen($0, curvature) }
         return describeBend(path, turn, parts)
-    }
+    }.filter { !isLooseEnd(path, $0) }
     for i in corners.indices { corners[i].id = "c\(i + 1)" }
     return corners
+}
+
+/// A turn so near either end of the route that hardly any road goes the new way.
+private func isLooseEnd(_ path: Path, _ corner: Corner) -> Bool {
+    let leg = min(corner.apex, path.length - corner.apex)
+    return leg * sin(rad(min(corner.angle, 90))) < endShift
 }
 
 /// Curvature in radians per metre, right positive, for each step of the road.
@@ -78,6 +93,8 @@ private func curvatureAlong(_ path: Path) -> [Double] {
         let after = path.s[l] - path.s[j]
         let turn = rad(turnBetween(chordHeading(path, i, j), chordHeading(path, j, l)))
         if abs(turn) < 1e-6 { continue }
+        // Turning round on the spot is not a bend, and could be to either side.
+        if abs(turn) > rad(aboutTurn) && min(before, after) * sin(abs(turn)) < doubledBack { continue }
 
         // A rounded corner strays reach * tan(turn / 4) from its drawn vertex. If
         // the drawing is accurate, that bounds how gradual the turn can be.
@@ -175,7 +192,7 @@ private func arcBetween(_ headings: [Double], _ from: Int, _ to: Int) -> Arc {
 }
 
 /// How far sideways one arc would move this stretch of road, as a multiple of
-/// what is allowed, and the sample where its heading is most wrong.
+/// what is allowed there, and the sample where its heading is most wrong.
 private func compareToArc(_ headings: [Double], _ from: Int, _ to: Int) -> (error: Double, split: Int) {
     let perSample = (headings[to] - headings[from]) / Double(to - from)
     var sideways = 0.0
@@ -191,20 +208,25 @@ private func compareToArc(_ headings: [Double], _ from: Int, _ to: Int) -> (erro
             split = i
         }
     }
-    return (furthest / (arcError + arcDrift * Double(to - from) * step), split)
+    let isSwerve = abs(headings[to] - headings[from]) < rad(sameHeading)
+    let base = !isSwerve ? arcError : worst > rad(sharp) ? sharpSwerveError : swerveError
+    return (furthest / (base + arcDrift * Double(to - from) * step), split)
 }
 
 /// Groups of consecutive arcs that bend the same way.
-private func bends(_ arcs: [Arc]) -> [[Arc]] {
+private func bends(_ arcs: [Arc], _ headings: [Double]) -> [[Arc]] {
     var found: [[Arc]] = []
     var previous = 0.0
     for (i, arc) in arcs.enumerated() {
         let side = abs(arc.curvature) < bending ? 0 : arc.curvature > 0 ? 1.0 : -1.0
         // Two corners stay two if the road clearly straightens between them, even
-        // when what is left of the straight still bends a little.
-        let isValley = i > 0 && i < arcs.count - 1 && [arcs[i - 1], arcs[i + 1]].allSatisfy {
-            $0.degrees >= minAngle && abs(arc.curvature) < valley * side * $0.curvature
-        }
+        // when what is left of the straight still bends a little. But a flat spot in
+        // a bend that one arc fits is only the drawing.
+        let isValley = i > 0 && i < arcs.count - 1
+            && [arcs[i - 1], arcs[i + 1]].allSatisfy {
+                $0.degrees >= minAngle && abs(arc.curvature) < valley * side * $0.curvature
+            }
+            && compareToArc(headings, arcs[i - 1].from, arcs[i + 1].to).error > 1
         if side != 0 && !isValley {
             if side == previous { found[found.count - 1].append(arc) } else { found.append([arc]) }
         }
@@ -275,12 +297,14 @@ private func describeBend(_ path: Path, _ turn: Double, _ parts: [Part]) -> Corn
     var grade = tightGrade
     var change: Change?
     if shape == nil {
-        let firstGrade = gradeForRadius(graded[0].radius) ?? 6
-        let lastGrade = gradeForRadius(graded[graded.count - 1].radius) ?? 6
-        if firstGrade > tightGrade {
+        let first = graded[0].radius
+        let last = graded[graded.count - 1].radius
+        let firstGrade = gradeForRadius(first) ?? 6
+        let lastGrade = gradeForRadius(last) ?? 6
+        if firstGrade > tightGrade && first > changeRatio * radius {
             grade = firstGrade
             change = Change(kind: .tightens, grade: tightGrade)
-        } else if lastGrade > tightGrade {
+        } else if lastGrade > tightGrade && last > changeRatio * radius {
             change = Change(kind: .opens, grade: lastGrade)
         }
     }

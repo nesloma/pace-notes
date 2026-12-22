@@ -1,3 +1,4 @@
+import MapKit
 import Observation
 import PaceNotesCore
 import UIKit
@@ -5,29 +6,29 @@ import UIKit
 /// The app's state, and everything a person can do to it.
 @MainActor @Observable
 final class AppModel {
+    enum Screen: Hashable { case route, notes }
+
     enum Planning: Equatable {
-        case searching
-        /// Share of directions tried, 0 to 1.
-        case findingLoop(Double)
+        case destination(String), loop
+        case failed(PlanIssue)
     }
 
     struct Summary {
-        var name: String
+        var route: Route
         var finished: Bool
         var stats: Drive.Stats
         var recording: Recording?
     }
 
-    // Planning
-    private(set) var planning: Planning?
-    private(set) var places: [Place] = []
+    // Parked
+    var path: [Screen] = []
+    var planning: Planning?
     private(set) var plan: Plan?
-    var problem: String?
-    private(set) var needsLocationSettings = false
 
     // Driving
     private(set) var driving: Route?
     private(set) var view = Drive.View()
+    private(set) var accuracy = 0.0
     private(set) var summary: Summary?
 
     var preferences: Preferences {
@@ -43,6 +44,7 @@ final class AppModel {
     private let planner = Planner()
     private var reviews: [Review]
     private var task: Task<Void, Never>?
+    private var again: (() -> Void)?
     private var drive: Drive?
     private var ticker: Timer?
     private var newFix: Fix?
@@ -56,86 +58,70 @@ final class AppModel {
 
     // MARK: Planning
 
-    /// One clear match goes straight to its routes; otherwise the person picks from `places`.
-    func search(_ text: String) {
+    func go(to text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return }
-        work(.searching) { [self] in
-            let start = Point(try await location.currentPlace())
-            let found = try await planner.roads.search(text, near: start)
-            try Task.checkCancellation()
-            if found.count == 1 {
-                plan = try await planner.destination(found[0], from: start, preferWinding: preferences.prefersWinding)
-            } else {
-                places = found
-            }
+        planRoute(to: text) { [planner] in try await planner.roads.find(text, near: $0) }
+    }
+
+    func go(to suggestion: MKLocalSearchCompletion) {
+        planRoute(to: suggestion.title) { [planner] _ in try await planner.roads.find(suggestion) }
+    }
+
+    func findLoop() {
+        makePlan(.loop) { [planner, miles = preferences.loopMiles] start in
+            try await planner.loop(miles: miles, from: start)
         }
     }
 
-    func choose(_ place: Place) {
-        work(.searching) { [self] in
-            let start = Point(try await location.currentPlace())
-            let found = try await planner.destination(place, from: start, preferWinding: preferences.prefersWinding)
-            try Task.checkCancellation()
-            plan = found
-        }
-    }
-
-    func findLoop(metres: Double) {
-        work(.findingLoop(0)) { [self] in
-            let start = Point(try await location.currentPlace())
-            let found = try await planner.loop(metres, from: start) { planning = .findingLoop($0) }
-            try Task.checkCancellation()
-            plan = found
-        }
-    }
+    func tryAgain() { again?() }
 
     func cancelPlanning() {
         task?.cancel()
-        task = nil
         planning = nil
     }
 
     func select(_ option: Plan.Option) { plan?.selected = option.id }
 
-    func closePlan() { plan = nil }
-
-    private func work(_ kind: Planning, _ body: @escaping @MainActor () async throws -> Void) {
-        task?.cancel()
-        places = []
-        problem = nil
-        needsLocationSettings = false
-        planning = kind
-        task = Task {
-            do {
-                try await body()
-            } catch {
-                if !Task.isCancelled { report(error) }
-            }
-            // A newer request may already be showing its own progress.
-            if !Task.isCancelled { planning = nil }
+    private func planRoute(to name: String, find: @escaping (Point) async throws -> Place) {
+        makePlan(.destination(name)) { [planner, winding = preferences.prefersWinding] start in
+            try await planner.destination(try await find(start), from: start, preferWinding: winding)
         }
     }
 
-    private func report(_ error: Error) {
-        problem = error.localizedDescription
-        if case LocationProblem.denied = error { needsLocationSettings = true }
+    private func makePlan(_ kind: Planning, _ make: @escaping (Point) async throws -> Plan) {
+        task?.cancel()
+        again = { [weak self] in self?.makePlan(kind, make) }
+        planning = kind
+        task = Task {
+            do {
+                let made = try await make(Point(try await location.currentPlace()))
+                try Task.checkCancellation()
+                plan = made
+                planning = nil
+                path = [.route]
+            } catch {
+                if !Task.isCancelled { planning = .failed(error as? PlanIssue ?? .failed) }
+            }
+        }
     }
 
     // MARK: Notes
 
     /// The planned route's corners, with corrections.
-    var corners: [Corner] { plan.map { applyReviews($0.route.corners, reviews) } ?? [] }
+    var corners: [Corner] { plan.map { corrected($0.route) } ?? [] }
 
-    func generated(_ id: String) -> Corner? { plan?.route.corners.first { $0.id == id } }
+    func corrected(_ route: Route) -> [Corner] { applyReviews(route.corners, reviews) }
 
     /// Makes the corner's note what `edited` says. Values the same as the map's are not stored.
     func save(_ edited: Corner) {
         guard let original = generated(edited.id) else { return }
+        var shape: Changes.ShapeChange?
+        if edited.shape != original.shape { shape = edited.shape.map { .to($0) } ?? Changes.ShapeChange.none }
         let changes = Changes(
             dir: edited.dir == original.dir ? nil : edited.dir,
             grade: edited.grade == original.grade ? nil : edited.grade,
-            shape: edited.shape == original.shape ? nil : edited.shape.map { .to($0) } ?? Changes.ShapeChange.none,
+            shape: shape,
             remark: edited.remark,
             muted: edited.muted ? true : nil)
         reviews = changes.isEmpty ? removeReview(reviews, original) : putReview(reviews, Review(original, changes))
@@ -148,36 +134,31 @@ final class AppModel {
         store.reviews = reviews
     }
 
+    private func generated(_ id: String) -> Corner? { plan?.route.corners.first { $0.id == id } }
+
     // MARK: Driving
 
     func startDrive() {
         guard let plan else { return }
         var route = plan.route
         route.corners = corners
-        problem = nil
-        task?.cancel()
+        begin(route)
         task = Task {
             do {
-                begin(route)
                 try await location.start(
                     onFix: { [weak self] in self?.newFix = $0 },
-                    onDenied: { [weak self] in
-                        self?.stopDrive()
-                        self?.report(LocationProblem.denied)
-                    })
+                    onDenied: { [weak self] in self?.abandonDrive(.locationOff) })
                 // Stopped while permission was being asked for.
                 if driving == nil { location.stop() }
             } catch {
-                endDrive()
-                report(error)
+                abandonDrive(error as? PlanIssue ?? .failed)
             }
         }
     }
 
     func startDemo() {
-        cancelPlanning()
         guard let path = Path(demoPoints()) else { return }
-        let route = Route(name: "Demo road", kind: .demo, path: path, corners: findCorners(path))
+        let route = Route(name: "Demo stage", kind: .demo, path: path, corners: findCorners(path))
         begin(route)
         var car = SimCar(route)
         let started = now()
@@ -185,8 +166,8 @@ final class AppModel {
         startTicker { [weak self] in
             var fix = car.step(0.1)
             fix?.time += started
+            if ticks % 10 == 0 { self?.newFix = fix }
             ticks += 1
-            if ticks % 10 == 1 { self?.newFix = fix }
         }
     }
 
@@ -194,7 +175,7 @@ final class AppModel {
         guard let driving else { return }
         let worthSaving = driving.kind != .demo && (recording?.fixes.count ?? 0) > 1
         summary = Summary(
-            name: driving.name, finished: view.status == .finished, stats: view.stats,
+            route: driving, finished: view.status == .finished, stats: view.stats,
             recording: worthSaving ? recording : nil)
         endDrive()
     }
@@ -202,11 +183,18 @@ final class AppModel {
     func closeSummary() {
         summary = nil
         plan = nil
+        path = []
+    }
+
+    private func abandonDrive(_ issue: PlanIssue) {
+        endDrive()
+        path = []
+        again = nil
+        planning = .failed(issue)
     }
 
     private func begin(_ route: Route) {
-        endDrive()
-        summary = nil
+        cancelPlanning()
         view = Drive.View()
         drive = Drive(route, wording: preferences.wording)
         recording = Recording(route, preferences.wording)
@@ -247,7 +235,10 @@ final class AppModel {
         let time = now()
         let fix = newFix
         newFix = nil
-        if let fix { recording?.add(fix) }
+        if let fix {
+            recording?.add(fix)
+            accuracy = fix.accuracy
+        }
         view = drive.step(time: time, fix: fix, busy: voice.isBusy)
         if let say = view.say {
             voice.say(say.text)
@@ -255,4 +246,30 @@ final class AppModel {
         }
         if view.status == .finished && !voice.isBusy { stopDrive() }
     }
+
+    #if DEBUG
+    /// Opens a screen with the demo road, for screenshots: `-show route`.
+    func show(_ screen: String) {
+        guard let path = Path(demoPoints()) else { return }
+        let route = Route(name: "Summit Lodge", kind: .destination, path: path, corners: findCorners(path), duration: 280)
+        plan = Plan(
+            title: route.name, kind: route.kind,
+            options: [
+                .init(id: 0, label: "Quickest", route: route),
+                .init(id: 1, label: "Most winding", route: route),
+            ],
+            selected: 1)
+        switch screen {
+        case "route": self.path = [.route]
+        case "notes": self.path = [.route, .notes]
+        case "failed": planning = .failed(.noLoop)
+        case "drive": startDemo()
+        case "finish":
+            var stats = Drive.Stats()
+            (stats.distance, stats.time, stats.called) = (3770, 274, 18)
+            summary = Summary(route: route, finished: true, stats: stats, recording: Recording(route, .numeric))
+        default: break
+        }
+    }
+    #endif
 }

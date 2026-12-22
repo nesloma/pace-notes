@@ -2,12 +2,10 @@ import Foundation
 import PaceNotesCore
 
 struct Preferences: Codable, Equatable {
-    enum Units: String, Codable, CaseIterable { case miles, kilometres }
-
     var wording = Wording.numeric
     var prefersWinding = true
     var sound = true
-    var units: Units = Locale.current.measurementSystem == .metric ? .kilometres : .miles
+    var loopMiles = 30
 }
 
 /// What is kept between launches.

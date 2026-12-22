@@ -7,7 +7,6 @@ struct Plan {
         let id: Int
         var label: String
         var route: Route
-        var curviness: Int
     }
 
     var title: String
@@ -16,11 +15,6 @@ struct Plan {
     var selected: Int
 
     var route: Route { options[selected].route }
-}
-
-struct PlanProblem: LocalizedError {
-    var errorDescription: String?
-    init(_ message: String) { errorDescription = message }
 }
 
 /// Finds roads and turns them into routes with notes.
@@ -32,37 +26,39 @@ struct Planner {
 
     func destination(_ place: Place, from start: Point, preferWinding: Bool) async throws -> Plan {
         let away = distance(start, place.point)
-        if away < 100 { throw PlanProblem("You're already at \(place.name).") }
-        if away > Self.farthest { throw PlanProblem("\(place.name) is too far away to plan.") }
+        if away < 100 { throw PlanIssue.alreadyThere }
+        if away > Self.farthest { throw PlanIssue.tooFar }
 
         let found = try await roads.routes(from: start, to: place.point, alternatives: true)
         let routes = await prepare(found, name: place.name, kind: .destination)
-        if routes.isEmpty { throw RoadProblem.noRoute }
+        if routes.isEmpty { throw PlanIssue.noRoute }
 
         let best = pickRoute(routes, preferWinding: preferWinding)
         let scores = routes.map(curviness)
+        let mostWinding = scores.firstIndex(of: scores.max() ?? 0)
         let options = routes.enumerated().map { i, route in
-            let label = i == 0 ? "Quickest" : scores[i] > scores[0] && i == best ? "More winding" : "Another way"
-            return Plan.Option(id: i, label: label, route: route, curviness: scores[i])
+            let label = i == 0 ? "Quickest" : i == mostWinding ? "Most winding" : "Alternative"
+            return Plan.Option(id: i, label: label, route: route)
         }
         return Plan(title: place.name, kind: .destination, options: options, selected: best)
     }
 
     /// Tries each direction in turn, one request at a time, because Apple limits how
-    /// often an app may ask. `progress` gets the share of directions tried.
-    func loop(_ length: Double, from start: Point, progress: @MainActor (Double) -> Void) async throws -> Plan {
+    /// often an app may ask.
+    func loop(miles: Int, from start: Point) async throws -> Plan {
+        let length = Double(miles) * 1609.344
+        let name = "\(miles) mile loop"
         var loops: [Route] = []
         var failure: Error?
-        // Starting anywhere but north each time would do; a random start gives variety.
+        // A random first direction, so that asking again can give a different loop.
         let first = Int.random(in: 0..<Self.bearings.count)
         for i in Self.bearings.indices {
-            await progress(Double(i) / Double(Self.bearings.count))
             let bearing = Self.bearings[(first + i) % Self.bearings.count]
             do {
                 if let road = try await loopRoad(length, start, bearing) {
-                    loops += await prepare([road], name: "Loop", kind: .loop)
+                    loops += await prepare([road], name: name, kind: .loop)
                 }
-            } catch RoadProblem.noRoute {
+            } catch let issue as PlanIssue where issue == .noRoute {
                 continue // water or no roads that way
             } catch {
                 try Task.checkCancellation()
@@ -72,14 +68,13 @@ struct Planner {
             if loops.contains(where: { isGood($0, length) }) { break }
         }
         let ranked = rankLoops(loops, targetLength: length).prefix(3)
-        if ranked.isEmpty { throw failure ?? PlanProblem("No good loop from here. Try another length.") }
+        if ranked.isEmpty { throw failure ?? PlanIssue.noLoop }
 
         let options = ranked.enumerated().map { i, index in
             Plan.Option(
-                id: i, label: i == 0 ? "Best loop" : "Loop \(i + 1)",
-                route: loops[index], curviness: curviness(loops[index]))
+                id: i, label: i == 0 ? "Best loop" : "Loop \(i + 1)", route: loops[index])
         }
-        return Plan(title: "Loop", kind: .loop, options: options, selected: 0)
+        return Plan(title: name, kind: .loop, options: options, selected: 0)
     }
 
     /// MapKit plans from one place to one other, so a loop is legs joined end to end.
