@@ -105,7 +105,7 @@ private struct GradeKey: View {
                 ForEach(1...6, id: \.self) { grade in
                     Text("\(grade)")
                         .font(.system(size: 15, weight: .heavy))
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(Color.coal)
                         .frame(maxWidth: .infinity, minHeight: 20)
                         .background(Color.grade(grade), in: .rect(cornerRadius: 3))
                 }

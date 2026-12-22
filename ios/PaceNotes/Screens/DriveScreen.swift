@@ -22,7 +22,7 @@ struct DriveScreen: View {
             }
             .ignoresSafeArea()
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(Color.coal.ignoresSafeArea())
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
         .persistentSystemOverlays(.hidden)
@@ -109,7 +109,7 @@ struct DriveScreen: View {
                 Button { isFollowing = true } label: {
                     Image(systemName: "location.fill")
                         .font(.system(size: 24))
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(Color.coal)
                         .frame(width: 56, height: 56)
                         .background(.white, in: .rect(cornerRadius: 14))
                 }
@@ -174,8 +174,8 @@ private struct Board: View {
         }
         .padding(.leading, sizes.leading)
         .frame(height: sizes.signRow)
-        .foregroundStyle(isNight ? color : .black)
-        .background(isNight ? Color.black : color)
+        .foregroundStyle(isNight ? color : .coal)
+        .background(isNight ? Color.coal : color)
         .overlay { if isNight { Rectangle().strokeBorder(color, lineWidth: 4) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(corner.line(wording))
@@ -259,8 +259,8 @@ private struct Board: View {
         return HStack(spacing: 8) {
             CornerSign(corner)
                 .frame(width: sizes.smallSign, height: sizes.smallSign)
-                .foregroundStyle(isNight ? color : .black)
-                .background(isNight ? Color.black : color)
+                .foregroundStyle(isNight ? color : .coal)
+                .background(isNight ? Color.coal : color)
                 .overlay { if isNight { Rectangle().strokeBorder(color, lineWidth: 2) } }
             VStack(alignment: .leading, spacing: 0) {
                 Text(linkText(from: previous, to: corner)).font(.system(size: 16))
@@ -282,7 +282,7 @@ private struct Pause {
     var symbol = Symbol.target
     var title: String
     var detail: String
-    var background = Color.black
+    var background = Color.coal
     var ink = Color.white
 
     init?(_ status: Drive.Status) {
@@ -297,7 +297,7 @@ private struct Pause {
             (title, detail) = ("Weak GPS", "Notes are paused until the signal improves.")
         case .off:
             (title, detail) = ("Off route", "Notes are paused. Rejoin the line on the map.")
-            (symbol, background, ink) = (.system("arrow.triangle.branch"), .signal, .black)
+            (symbol, background, ink) = (.system("arrow.triangle.branch"), .signal, .coal)
         case .wrongWay:
             (title, detail) = ("Wrong way", "Notes are paused. You’re going back along the route.")
             (symbol, background) = (.system("arrow.uturn.down"), .danger)

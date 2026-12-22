@@ -47,7 +47,7 @@ struct GradeScale: View {
                     .padding(.top, 6)
                     .padding(.bottom, 8)
                     .frame(maxWidth: .infinity)
-                    .foregroundStyle(Color.black)
+                    .foregroundStyle(Color.coal)
                     .background(Color.grade(grade), in: .rect(cornerRadius: 6))
                 }
             }

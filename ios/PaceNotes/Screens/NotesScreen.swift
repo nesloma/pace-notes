@@ -90,7 +90,7 @@ struct NotesScreen: View {
         let corner = row.corner
         CornerSign(corner)
             .frame(width: 60, height: 60)
-            .foregroundStyle(Color.black)
+            .foregroundStyle(Color.coal)
             .background(Color.grade(corner.tightGrade))
             .opacity(corner.muted ? 0.35 : 1)
         VStack(alignment: .leading, spacing: 2) {

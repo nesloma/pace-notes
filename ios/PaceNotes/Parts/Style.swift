@@ -16,7 +16,7 @@ extension Color {
     static let fill = Color(day: 0xE3E3E8, night: 0x2C2C2E)
 
     // The same day and night.
-    static let black = Color(0x121412)
+    static let coal = Color(0x121412)
     static let signal = Color(0xFFD500)
     static let danger = Color(0xE02B20)
     static let driveLine = Color(0x4B524B)
@@ -54,7 +54,7 @@ struct BigButton: ButtonStyle {
             .background(
                 kind == .main ? Color.signal : kind == .secondary ? .fill : .clear,
                 in: .rect(cornerRadius: 14, style: .continuous))
-            .foregroundStyle(kind == .main ? Color.black : .ink)
+            .foregroundStyle(kind == .main ? Color.coal : .ink)
             .contentShape(.rect)
             .opacity(!isEnabled ? 0.35 : configuration.isPressed ? 0.7 : 1)
     }

@@ -83,7 +83,7 @@ struct NoteEditor: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity)
-        .foregroundStyle(Color.black)
+        .foregroundStyle(Color.coal)
         .background(color, in: .rect(cornerRadius: 12))
     }
 
@@ -103,9 +103,9 @@ struct NoteEditor: View {
             }
 
             Picker("Shape", selection: value(corner, \.shape)) {
-                Text("Curve").tag(Shape?.none)
-                Text("Square").tag(Shape?.some(.square))
-                Text("Hairpin").tag(Shape?.some(.hairpin))
+                Text("Curve").tag(PaceNotesCore.Shape?.none)
+                Text("Square").tag(PaceNotesCore.Shape?.some(.square))
+                Text("Hairpin").tag(PaceNotesCore.Shape?.some(.hairpin))
             }
             .pickerStyle(.segmented)
 
@@ -156,7 +156,7 @@ struct NoteEditor: View {
         } label: {
             Text("\(grade)")
                 .font(.system(size: 20, weight: .heavy))
-                .foregroundStyle(Color.black)
+                .foregroundStyle(Color.coal)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(Color.grade(grade), in: .rect(cornerRadius: 8))
                 .padding(2)
