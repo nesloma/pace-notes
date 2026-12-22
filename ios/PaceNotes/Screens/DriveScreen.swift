@@ -20,6 +20,7 @@ struct DriveScreen: View {
             Group {
                 if size.width > size.height { landscape(size, insets) } else { portrait(size, insets) }
             }
+            .frame(width: size.width, height: size.height)
             .ignoresSafeArea()
         }
         .background(Color.coal.ignoresSafeArea())
@@ -175,7 +176,8 @@ private struct Board: View {
         .padding(.leading, sizes.leading)
         .frame(height: sizes.signRow)
         .foregroundStyle(isNight ? color : .coal)
-        .background(isNight ? Color.coal : color)
+        // Not behind the clock, which would be unreadable on a pale grade.
+        .background(isNight ? Color.coal : color, ignoresSafeAreaEdges: [])
         .overlay { if isNight { Rectangle().strokeBorder(color, lineWidth: 4) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(corner.line(wording))
