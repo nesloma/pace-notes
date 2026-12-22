@@ -55,6 +55,9 @@ struct NotesScreen: View {
         .navigationTitle(corners.count == 1 ? "1 corner" : "\(corners.count) corners")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editing) { NoteEditor(id: $0.id, ids: $0.ids) }
+        #if DEBUG
+        .onAppear { if model.showsEditor { editing = Editing(id: "c10", ids: rows.map(\.id)) } }
+        #endif
     }
 
     private func rows(_ corners: [Corner]) -> [Row] {

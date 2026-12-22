@@ -17,10 +17,13 @@ shoot() { # name, screen, seconds to wait
   xcrun simctl io "$phone" screenshot "$out/$1.png"
 }
 
+# Simulators on build machines are slow to start an app, so the waits are long.
 xcrun simctl ui "$phone" appearance light
-for screen in home route notes failed finish; do shoot $screen $screen 6; done
-shoot drive-start drive 3
-shoot drive drive 25
+shoot warm-up home 40
+for screen in home route notes edit failed finish; do shoot $screen $screen 20; done
+shoot drive drive 50
+shoot drive-wide drive-wide 50
 xcrun simctl ui "$phone" appearance dark
-for screen in home route; do shoot $screen-night $screen 5; done
-shoot drive-night drive 25
+for screen in home route; do shoot $screen-night $screen 20; done
+shoot drive-night drive 50
+rm "$out/warm-up.png"

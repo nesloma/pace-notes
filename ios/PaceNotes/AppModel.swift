@@ -162,12 +162,19 @@ final class AppModel {
         begin(route)
         var car = SimCar(route)
         let started = now()
-        var ticks = 0
+        var driven = 0.0
+        var nextFix = 0.0
         startTicker { [weak self] in
-            var fix = car.step(0.1)
-            fix?.time += started
-            if ticks % 10 == 0 { self?.newFix = fix }
-            ticks += 1
+            // Keep to the clock even when ticks come late, or its fixes would look old.
+            var fix: Fix?
+            while started + driven < now() {
+                fix = car.step(0.1)
+                driven += 0.1
+            }
+            guard driven >= nextFix, var fix else { return }
+            nextFix = driven + 1
+            fix.time += started
+            self?.newFix = fix
         }
     }
 
@@ -248,6 +255,8 @@ final class AppModel {
     }
 
     #if DEBUG
+    private(set) var showsEditor = false
+
     /// Opens a screen with the demo road, for screenshots: `-show route`.
     func show(_ screen: String) {
         guard let path = Path(demoPoints()) else { return }
@@ -262,8 +271,15 @@ final class AppModel {
         switch screen {
         case "route": self.path = [.route]
         case "notes": self.path = [.route, .notes]
+        case "edit":
+            showsEditor = true
+            self.path = [.route, .notes]
         case "failed": planning = .failed(.noLoop)
         case "drive": startDemo()
+        case "drive-wide":
+            startDemo()
+            let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+            scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
         case "finish":
             var stats = Drive.Stats()
             (stats.distance, stats.time, stats.called) = (3770, 274, 18)
