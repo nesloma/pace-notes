@@ -8,7 +8,7 @@ Live: https://nesloma.github.io/pace-notes/
 
 ## iPhone app
 
-Open `ios/PaceNotes.xcodeproj` in Xcode 16 or later. Under **Signing & Capabilities**, pick your
+Open `ios/PaceNotes.xcodeproj` in Xcode 26 or later. Under **Signing & Capabilities**, pick your
 team (and change the bundle identifier if Xcode says it is taken), then run it on your phone.
 It needs iOS 17. There are no keys or accounts to set up: maps, search and routes come from Apple.
 
