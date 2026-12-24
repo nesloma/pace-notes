@@ -66,3 +66,23 @@ export function messyPoints(segments, { spacing = 4, noise = 0.4, decimals = 5, 
 }
 
 export const road = (segments, options) => buildPath(roadPoints(segments, options));
+
+/**
+ * A road with directions: segments as for `roadPoints`, and between them what to do
+ * there. Gives its points and, like a maps service, steps that each end at a junction.
+ */
+export function directed(parts, options = {}) {
+  const segments = parts.filter((part) => typeof part !== "string");
+  const points = roadPoints(segments, options);
+  const steps = [];
+  let from = 0;
+  let count = 0;
+  for (const part of [...parts, "Arrive at the destination"]) {
+    if (typeof part === "string") {
+      const to = roadPoints(segments.slice(0, count), options).length - 1;
+      steps.push({ text: part, points: points.slice(from, to + 1) });
+      from = to;
+    } else count += 1;
+  }
+  return { points, steps };
+}

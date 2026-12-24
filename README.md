@@ -12,6 +12,9 @@ Open `ios/PaceNotes.xcodeproj` in Xcode 26 or later. Under **Signing & Capabilit
 team (and change the bundle identifier if Xcode says it is taken), then run it on your phone.
 It needs iOS 17. There are no keys or accounts to set up: maps, search and routes come from Apple.
 
+It also has a **CarPlay** screen, but that shows in a car only once Apple has approved the app for it.
+[docs/architecture.md](docs/architecture.md#carplay) says how to ask, and what to change then.
+
 Without a Mac, start the **iOS** workflow by hand on GitHub's Actions page. It tests and builds the app
 and saves a screenshot of each screen with the run.
 
@@ -33,7 +36,8 @@ come close together are read as one phrase: *into* (no gap), *and* (a short gap)
 the metres between them.
 
 The iPhone app also calls crests, where the road drops from sight: *left 4 over crest*, or
-*crest, 100, right 1*.
+*crest, 100, right 1*. At junctions it says which way to go, *turn left, 200, right 3*, with an early
+*in 300, turn left* where there is time. If you leave the route it looks for a way back.
 
 Notes are drafts from map geometry. They cannot see grip, surface, visibility or
 traffic. While parked you can correct them, and corrections come back on any later

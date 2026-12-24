@@ -4,6 +4,7 @@ import { Caller } from "./caller.js";
 import { joinCrests } from "./crests.js";
 import { hasCrest } from "./notes.js";
 import { Tracker } from "./tracker.js";
+import { joinTurns } from "./turns.js";
 
 const WORST_ACCURACY = 50; // metres; vaguer fixes cannot place a car on a bend
 const COAST = 6; // seconds to go on along the predicted drive after the last good fix
@@ -15,7 +16,7 @@ const SHOWN = 4;
 /** One run of a route: fixes and clock ticks in, what to show and say out. */
 export class Drive {
   #route;
-  #notes; // the corners, and any crests between them, in road order
+  #notes; // the corners, and any crests and turns between them, in road order
   #tracker;
   #caller;
   #s = 0;
@@ -29,12 +30,12 @@ export class Drive {
   #heading = null;
   #stats = { distance: 0, time: 0, topSpeed: 0, called: 0 };
 
-  /** `route.crests` is optional. `seconds(text)` tells how long the voice takes, if that is known. */
+  /** `route.crests` and `route.turns` are optional. `seconds(text)` tells how long the voice takes, if that is known. */
   constructor(route, { wording = "numeric", seconds } = {}) {
     this.#route = route;
-    this.#notes = joinCrests(route.corners, route.crests ?? []);
+    this.#notes = joinTurns(joinCrests(route.corners, route.crests ?? []), route.turns ?? []);
     this.#tracker = new Tracker(route.path);
-    this.#caller = new Caller(this.#notes, wording, { seconds });
+    this.#caller = new Caller(this.#notes, wording, { corners: route.corners, seconds });
   }
 
   step({ time, fix = null, busy = false }) {
@@ -114,7 +115,7 @@ export class Drive {
     return distance(this.#point, this.#route.path.points[0]) < AT_START;
   }
 
-  /** The next corners, each with the distance to a crest before or in it, if that is still ahead. */
+  /** The next corners and turns, each with the distance to a crest before or in it, if that is still ahead. */
   #ahead() {
     const next = [];
     let crest = null;

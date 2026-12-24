@@ -30,9 +30,9 @@ struct DriveScreen: View {
         }
     }
 
-    private var hasSetOff: Bool { model.view.s > 0 }
-
-    private var pause: Pause? { Pause(model.view.status, hasSetOff: hasSetOff) }
+    private var pause: Pause? {
+        Pause(model.view.status, hasSetOff: model.hasSetOff, isRerouting: model.isRerouting)
+    }
 
     // MARK: Layout
 
@@ -62,28 +62,17 @@ struct DriveScreen: View {
         if let pause {
             // Before setting off there is time to read, and the first note is the one to know.
             PauseBlock(
-                pause: pause, layout: layout, first: hasSetOff ? nil : route.corners.first { !$0.muted },
-                wording: model.preferences.wording)
+                pause: pause, layout: layout, first: model.hasSetOff ? nil : route.notes.first { !$0.muted && !($0 is Crest) },
+                path: route.path, wording: model.preferences.wording)
         } else {
             Board(
-                next: model.view.next, toFinish: route.path.length - model.view.s,
+                next: model.view.next, path: route.path, toFinish: route.path.length - model.view.s,
                 wording: model.preferences.wording, isNight: isNight, layout: layout)
         }
     }
 
     private var map: some View {
-        let view = model.view
-        let crests = view.status == .on ? route.crests.filter { $0.entry > view.s }.prefix(4) : []
-        return RouteMap(
-            route: route,
-            marked: view.next.map(\.id) + crests.map(\.id),
-            follows: true,
-            isNight: isNight,
-            car: view.point.map {
-                .init(point: $0, heading: view.heading ?? 0, speed: view.speed,
-                      accuracy: model.accuracy, isSure: view.status == .on)
-            },
-            isFollowing: $isFollowing)
+        DriveMap(route: route, isNight: isNight, isFollowing: $isFollowing)
         .accessibilityLabel("Map")
         .overlay(alignment: .bottomTrailing) {
             if !isFollowing {
@@ -123,6 +112,7 @@ private struct SystemNight: UIViewRepresentable {
 
 private struct Board: View {
     let next: [Drive.Upcoming]
+    let path: PaceNotesCore.Path
     let toFinish: Double
     let wording: Wording
     let isNight: Bool
@@ -130,8 +120,8 @@ private struct Board: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let first = next.first {
-                sign(first.corner)
+            if let first = next.first, let look = look(first) {
+                if let turn = first.turn { sign(turn, look) } else if let corner = first.corner { sign(corner) }
                 distance(first)
                 countdown(first)
             } else {
@@ -142,6 +132,34 @@ private struct Board: View {
         .padding(.top, layout.insets.top)
         .padding(.bottom, layout.insets.bottom)
         .lineLimit(1)
+    }
+
+    private func look(_ upcoming: Drive.Upcoming) -> SignLook? { SignLook(upcoming.note, on: path) }
+
+    /// A junction: its arrow, and the way in words, on two lines if there are two.
+    private func sign(_ turn: Turn, _ look: SignLook) -> some View {
+        HStack(spacing: 0) {
+            SignTile(look: look, isNight: isNight).frame(width: layout.sign, height: layout.sign)
+            GeometryReader { rest in
+                let words = turn.mark.split(separator: " ")
+                let longest = max(4, words.map(\.count).max() ?? 0)
+                let size = min(0.38 * layout.sign, 1.7 / CGFloat(longest) * rest.size.width)
+                VStack(alignment: .leading, spacing: -0.15 * size) {
+                    // "Take the exit" and the like would not fit a line each.
+                    ForEach(words.indices, id: \.self) { Text(words[$0]) }
+                }
+                .font(.system(size: size, weight: .heavy))
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(.leading, layout.insets.leading)
+        .padding(.trailing, layout.insets.trailing)
+        .frame(height: layout.signRow)
+        .foregroundStyle(isNight ? look.nightInk : look.ink)
+        .background(isNight ? Color.coal : look.color, ignoresSafeAreaEdges: [])
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(turn.listLine(wording))
     }
 
     private func sign(_ corner: Corner) -> some View {
@@ -180,7 +198,7 @@ private struct Board: View {
             }
             .layoutPriority(1)
             Spacer(minLength: 0)
-            Words(upcoming, upcoming.corner.rest, size: min(30, layout.words / 7), .trailing)
+            Words(upcoming, upcoming.rest, size: min(30, layout.words / 7), .trailing)
                 .frame(maxWidth: layout.words, alignment: .trailing)
         }
         .padding(.leading, layout.insets.leading + 16)
@@ -200,7 +218,7 @@ private struct Board: View {
     /// The last 300 metres, as a length that needs no reading.
     private func countdown(_ upcoming: Drive.Upcoming) -> some View {
         GeometryReader { bar in
-            upcoming.corner.color
+            (upcoming.corner?.color ?? .guideNight)
                 .frame(width: bar.size.width * min(1, upcoming.distance / 300))
                 .animation(.linear(duration: 0.1), value: upcoming.distance)
                 .id(upcoming.id) // a new corner starts afresh
@@ -231,9 +249,9 @@ private struct Board: View {
             ForEach(1...layout.count, id: \.self) { i in
                 Group {
                     if i >= next.count { Color.clear } else if layout.isList {
-                        row(next[i - 1].corner, next[i], size)
+                        row(next[i - 1].note, next[i], size)
                     } else {
-                        cell(next[i - 1].corner, next[i], size)
+                        cell(next[i - 1].note, next[i], size)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -249,14 +267,13 @@ private struct Board: View {
         .frame(height: layout.after)
     }
 
-    private func cell(_ previous: Corner, _ upcoming: Drive.Upcoming, _ size: CGFloat) -> some View {
-        let corner = upcoming.corner
-        return HStack(spacing: 10) {
-            smallSign(corner, 0.74 * size)
+    private func cell(_ previous: any Note, _ upcoming: Drive.Upcoming, _ size: CGFloat) -> some View {
+        HStack(spacing: 10) {
+            smallSign(upcoming, 0.74 * size)
             VStack(alignment: .leading, spacing: -2) {
-                Text(linkText(from: previous, to: corner)).font(.system(size: DriveLayout.text, weight: .semibold))
+                Text(linkText(from: previous, to: upcoming.note)).font(.system(size: DriveLayout.text, weight: .semibold))
                 HStack(spacing: 6) {
-                    Text(corner.numberMark).font(.system(size: 0.46 * size, weight: .heavy)).foregroundStyle(corner.color)
+                    mark(upcoming, number: 0.46 * size, word: 0.34 * size)
                     if upcoming.crestWords != nil { CrestMark().frame(width: 0.32 * size, height: 0.2 * size) }
                 }
             }
@@ -269,30 +286,31 @@ private struct Board: View {
     }
 
     /// Reads like a line of pace notes: the road to the corner, the corner, the rest of its note.
-    private func row(_ previous: Corner, _ upcoming: Drive.Upcoming, _ size: CGFloat) -> some View {
-        let corner = upcoming.corner
-        return HStack(spacing: 14) {
-            Text(linkText(from: previous, to: corner))
+    private func row(_ previous: any Note, _ upcoming: Drive.Upcoming, _ size: CGFloat) -> some View {
+        HStack(spacing: 14) {
+            Text(linkText(from: previous, to: upcoming.note))
                 .font(.system(size: 28, weight: .semibold))
                 .monospacedDigit()
                 .frame(width: 88, alignment: .trailing)
-            smallSign(corner, 0.78 * size)
-            Text(corner.numberMark)
-                .font(.system(size: 0.62 * size, weight: .heavy))
-                .foregroundStyle(corner.color)
-                .fixedSize()
-            Words(upcoming, corner.restBesideNumber, size: 24, .leading)
+            smallSign(upcoming, 0.78 * size)
+            mark(upcoming, number: 0.62 * size, word: 0.42 * size).fixedSize()
+            Words(upcoming, upcoming.corner?.restBesideNumber ?? upcoming.rest, size: 24, .leading)
         }
         .padding(.leading, 12)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Then \(upcoming.line(wording))")
     }
 
-    private func smallSign(_ corner: Corner, _ size: CGFloat) -> some View {
-        CornerSign(corner)
-            .frame(width: size, height: size)
-            .foregroundStyle(isNight ? corner.color : .coal)
-            .background(isNight ? Color.coal : corner.color, ignoresSafeAreaEdges: [])
+    /// A corner's number, or a turn in a word.
+    private func mark(_ upcoming: Drive.Upcoming, number: CGFloat, word: CGFloat) -> some View {
+        Text(upcoming.corner?.numberMark ?? upcoming.turn?.shortMark ?? "")
+            .font(.system(size: upcoming.corner == nil ? word : number, weight: .heavy))
+            .foregroundStyle(upcoming.corner?.color ?? .guideNight)
+    }
+
+    @ViewBuilder
+    private func smallSign(_ upcoming: Drive.Upcoming, _ size: CGFloat) -> some View {
+        if let look = look(upcoming) { SignTile(look: look, isNight: isNight).frame(width: size, height: size) }
     }
 }
 
@@ -326,13 +344,16 @@ private struct Words: View {
 private extension Drive.Upcoming {
     /// Where its crest is, seen from the corner. Nil once that is passed, or if a typed remark tells of it.
     var crestWords: String? {
-        guard let crest, corner.remark?.localizedCaseInsensitiveContains("crest") != true else { return nil }
+        guard let crest, corner?.remark?.localizedCaseInsensitiveContains("crest") != true else { return nil }
         return crest >= distance ? "over crest" : "after crest"
     }
 
+    /// What its sign leaves out.
+    var rest: String { corner?.rest ?? turn?.rest ?? "" }
+
     /// The whole note, to be read out.
     func line(_ wording: Wording) -> String {
-        corner.line(wording) + (crestWords == "after crest" ? ", after crest" : "")
+        note.listLine(wording) + (crestWords == "after crest" ? ", after crest" : "")
     }
 }
 
@@ -343,45 +364,12 @@ private extension Corner {
 
 // MARK: - When notes are paused
 
-private struct Pause {
-    enum Symbol { case target, system(String) }
-
-    var symbol = Symbol.target
-    var title: String
-    var detail: String
-    var background = Color.coal
-    var ink = Color.white
-
-    init?(_ status: Drive.Status, hasSetOff: Bool) {
-        switch status {
-        case .on:
-            return nil
-        case .waiting:
-            (title, detail) = ("Waiting for GPS", "Notes start once your position is known.")
-        case .locating where !hasSetOff:
-            (title, detail) = ("Set off", "Follow the line on the map. Notes start as you join it.")
-        case .locating:
-            (title, detail) = ("Finding your place", "Notes start once it’s clear where you are on the route.")
-        case .weakGPS:
-            (title, detail) = ("Weak GPS", "Notes are paused until the signal improves.")
-        case .off:
-            (title, detail) = ("Off route", "Notes are paused. Rejoin the line on the map.")
-            (symbol, background, ink) = (.system("arrow.triangle.branch"), .signal, .coal)
-        case .wrongWay:
-            (title, detail) = ("Wrong way", "Notes are paused. You’re going back along the route.")
-            (symbol, background) = (.system("arrow.uturn.down"), .danger)
-        case .finished:
-            (title, detail) = ("Finish", "End of the route.")
-            symbol = .system("flag.checkered")
-        }
-    }
-}
-
 private struct PauseBlock: View {
     let pause: Pause
     let layout: DriveLayout
     /// Shown while the car has yet to set off.
-    let first: Corner?
+    let first: (any Note)?
+    let path: PaceNotesCore.Path
     let wording: Wording
 
     var body: some View {
@@ -417,17 +405,14 @@ private struct PauseBlock: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func note(_ corner: Corner, _ size: CGFloat) -> some View {
+    private func note(_ note: any Note, _ size: CGFloat) -> some View {
         HStack(spacing: 14) {
-            CornerSign(corner)
-                .frame(width: size, height: size)
-                .foregroundStyle(Color.coal)
-                .background(corner.color, ignoresSafeAreaEdges: [])
+            NoteSign(note: note, path: path, size: size)
             VStack(alignment: .leading, spacing: 0) {
-                Text("First corner, in \(roadText(corner.entry))")
+                Text("\(note is Turn ? "First" : "First corner"), in \(roadText(note.entry))")
                     .font(.system(size: DriveLayout.text, weight: .semibold))
                     .lineLimit(1)
-                Text(corner.line(wording)).font(.system(size: 30, weight: .bold))
+                Text(note.listLine(wording)).font(.system(size: 30, weight: .bold))
             }
             .lineLimit(2)
             .minimumScaleFactor(0.7)

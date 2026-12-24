@@ -1,4 +1,4 @@
-import { INTO, hasCrest, phraseFor, speechSeconds } from "./notes.js";
+import { INTO, hasCrest, phraseFor, speechSeconds, warningFor } from "./notes.js";
 import { Pace } from "./pace.js";
 
 const REACTION = 1.2; // seconds between hearing a note and acting on it
@@ -14,29 +14,39 @@ const AT_THE_START = 110; // metres; a corner this near cannot wait until the ca
 const MIN_TALKING_SPEED = 2; // m/s; below this the car is parked or in a queue
 const STUCK_AFTER = 2; // seconds that a voice may be busy beyond twice the time its phrase takes
 
+const WARN_WITHIN = 25; // seconds before a turn from which to give early word of it...
+const WARN_BEFORE = 125; // ...metres before it, nearer than which its own call is early enough...
+const QUIET = 4; // ...and seconds of silence that must be left before the next phrase
+
 const TIGHT = 3; // the gentlest grade that counts as tight
 
 const MAX_CHAIN = 3; // corners in one phrase
 const LOOKAHEAD = 2 * MAX_CHAIN; // notes considered when deciding how early to start
 
 const isCrest = (note) => note.kind === "crest";
+const isTurn = (note) => note.kind === "turn";
+const isCorner = (note) => !isCrest(note) && !isTurn(note);
 
 /**
  * Decides what to say and when. Each unmuted corner is called once or marked
  * missed. One that needs slowing down for is called again if its note has faded.
+ * A turn is called like a corner, and where there is time for it early word of it
+ * is given as well.
  */
 export class Caller {
   /**
-   * `notes` are corners and crests in the order of the road (see joinCrests).
+   * `notes` are corners, crests and turns in the order of the road (see joinCrests and
+   * joinTurns). `corners` are all the car slows for, those that are junctions too.
    * `seconds` tells how long the voice takes to say a text.
    */
-  constructor(notes, wording, { seconds = speechSeconds } = {}) {
+  constructor(notes, wording, { corners = notes.filter(isCorner), seconds = speechSeconds } = {}) {
     this.wording = wording;
     this.seconds = seconds;
-    this.pace = new Pace(notes.filter((note) => !isCrest(note)));
+    this.pace = new Pace(corners);
     this.notes = notes.filter((note) => !note.muted);
     this.states = this.notes.map(() => "pending");
     this.heard = new Map(); // note id to { end, times }: when it was last said, to its end, and how often
+    this.warned = new Set(); // ids of turns of which early word was given
     this.next = 0; // everything before this is behind the car
     this.lastCall = null; // time of the last phrase
     this.patience = null; // time from which a voice that is still busy must be stuck
@@ -44,7 +54,7 @@ export class Caller {
 
   /** How many different corners have been called. */
   get called() {
-    return this.notes.filter((note) => !isCrest(note) && this.heard.has(note.id)).length;
+    return this.notes.filter((note) => isCorner(note) && this.heard.has(note.id)).length;
   }
 
   /** Muted corners stay "pending": they are never called and never missed. */
@@ -56,7 +66,9 @@ export class Caller {
   /** Makes every corner that starts beyond `s` callable again, unless the driver has only just heard it. */
   rewind(s, time) {
     this.notes.forEach((note, i) => {
-      if (note.entry > s && !this.isFresh(note, time)) this.states[i] = "pending";
+      if (note.entry <= s || this.isFresh(note, time)) return;
+      this.states[i] = "pending";
+      this.warned.delete(note.id);
     });
   }
 
@@ -75,7 +87,8 @@ export class Caller {
     const ahead = this.unsaid(s, speed, time);
     while (ahead.length) {
       const chain = this.chainLength(ahead);
-      if (this.startIn(ahead, chain) > this.slack(ahead, chain)) return null;
+      const startIn = this.startIn(ahead, chain);
+      if (startIn > this.slack(ahead, chain)) return this.warn(ahead, startIn, s, time);
       if (this.wouldMislead(ahead.slice(0, chain), front)) return null;
 
       const fit = this.bestFit(ahead.slice(0, chain));
@@ -113,7 +126,20 @@ export class Caller {
     }
     this.lastCall = time;
     this.patience = time + 2 * seconds + STUCK_AFTER;
-    return { text, corners: notes.filter((note) => !isCrest(note)) };
+    return { text, corners: notes.filter(isCorner) };
+  }
+
+  /** Early word of the next turn, if it is some way off and nothing else has to be said for `room` seconds. */
+  warn(ahead, room, s, time) {
+    const turn = this.notes.slice(this.next).find(isTurn);
+    const place = ahead.find(({ note }) => note === turn);
+    if (!place || turn.way === "finish" || this.warned.has(turn.id) || this.heard.has(turn.id)) return null;
+    const metres = turn.entry - s;
+    if (place.entry > WARN_WITHIN || metres < WARN_BEFORE) return null;
+    const text = warningFor(turn, metres);
+    if (this.seconds(text) + QUIET > room) return null;
+    this.warned.add(turn.id);
+    return this.call([], text, time);
   }
 
   /** The next notes with something to say, and the seconds until each must have been said. */
@@ -190,10 +216,10 @@ export class Caller {
     return isNext && lead < TOO_SOON ? SLACK_IF_NEXT : SLACK;
   }
 
-  /** Whether a driver slowing for the corner in front would take a tight one in this phrase for that. */
+  /** Whether a driver slowing for the corner in front would take a tight one, or a turn, in this phrase for that. */
   wouldMislead(chain, front) {
-    if (!front || chain[0].note === front) return false;
-    return chain.some(({ note }) => note.tightGrade <= TIGHT && note.entry - front.exit > INTO);
+    if (!front || chain[0].note === front || chain[0].note.corners?.includes(front.id)) return false;
+    return chain.some(({ note }) => (isTurn(note) || note.tightGrade <= TIGHT) && note.entry - front.exit > INTO);
   }
 
   /**

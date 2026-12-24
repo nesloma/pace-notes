@@ -14,7 +14,7 @@ struct RouteMap: UIViewRepresentable {
     }
 
     let route: Route
-    /// Corners and crests that get a marker. Nil means every one that is called.
+    /// Corners, crests and turns that get a marker. Nil means every one that is called.
     var marked: [String]?
     var follows = false
     var isNight = false
@@ -52,6 +52,30 @@ struct RouteMap: UIViewRepresentable {
     static func dismantleUIView(_ map: MKMapView, coordinator: Coordinator) { coordinator.detach() }
 }
 
+/// The road ahead of the car during a drive, with its next notes.
+struct DriveMap: View {
+    let route: Route
+    let isNight: Bool
+    var isFollowing: Binding<Bool> = .constant(true)
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let view = model.view
+        let crests = view.status == .on ? route.crests.filter { $0.entry > view.s }.prefix(4) : []
+        RouteMap(
+            route: route,
+            marked: view.next.map(\.id) + crests.map(\.id),
+            follows: true,
+            isNight: isNight,
+            car: view.point.map {
+                .init(point: $0, heading: view.heading ?? 0, speed: view.speed,
+                      accuracy: model.accuracy, isSure: view.status == .on)
+            },
+            isFollowing: isFollowing)
+    }
+}
+
 private final class LaidOutMap: MKMapView {
     var onLayout: (() -> Void)?
     private var laidOut = CGSize.zero
@@ -72,14 +96,15 @@ private final class Stripe: MKMultiPolyline {
 }
 
 private final class Marker: MKPointAnnotation {
-    enum Kind { case start, finish, corner(Corner), crest(Crest), car, rough }
+    enum Kind { case start, finish, corner(Corner), crest(Crest), turn(Turn, UIImage), car, rough }
     let kind: Kind
 
-    /// The corner's or the crest's.
+    /// The note's.
     var id: String? {
         switch kind {
         case .corner(let corner): corner.id
         case .crest(let crest): crest.id
+        case .turn(let turn, _): turn.id
         default: nil
         }
     }
@@ -150,7 +175,7 @@ extension RouteMap {
         func show(_ route: Route) {
             guard let map else { return }
             if let old = self.route, old.path.points == route.path.points, old.corners == route.corners,
-               old.crests == route.crests { return }
+               old.crests == route.crests, old.turns == route.turns { return }
             let isNewRoad = self.route?.path.points != route.path.points
             self.route = route
             map.removeOverlays(map.overlays)
@@ -163,7 +188,7 @@ extension RouteMap {
             let plain = stripe(road, .white, width, .round)
             self.plain = plain
             var stripes = [stripe(road, UIColor(0x121412), casing, .round), plain]
-            let called = route.corners.filter { !$0.muted }
+            let called = route.calledCorners
             for (grade, corners) in Dictionary(grouping: called, by: \.tightGrade) {
                 let bends = corners.map { MKPolyline(route.path.slice(from: $0.entry, to: $0.exit)) }
                 stripes.append(stripe(bends, .grade(grade), width, .butt))
@@ -182,7 +207,10 @@ extension RouteMap {
             let ends = [Marker(.finish, points[points.count - 1]), Marker(.start, points[0])]
             // The next corner matters most while driving, the tightest when looking at all of the route.
             let ranked = follows ? called : called.sorted { $0.tightGrade < $1.tightGrade }
-            noteMarkers = (follows ? [] : ends) + ranked.map { Marker(.corner($0), $0.at) }
+            let turns = route.turns.filter { $0.way != .finish }.map { turn in
+                Marker(.turn(turn, .turn(Sign(turn, on: route.path), size: follows ? 40 : 26)), turn.at)
+            }
+            noteMarkers = (follows ? [] : ends) + ranked.map { Marker(.corner($0), $0.at) } + turns
                 + route.crests.filter { !$0.muted }.map { Marker(.crest($0), $0.at) }
             if follows { map.addAnnotations(ends) }
             tiles = []
@@ -408,6 +436,7 @@ extension RouteMap {
             case .finish: .finish
             case .car: .car
             case .crest: follows ? .largeCrest : .smallCrest
+            case .turn(_, let image): image
             case .corner(let corner): .corner(corner.tightGrade, size: follows ? 40 : 26, text: follows ? 27 : 15)
             }
         }
@@ -422,14 +451,14 @@ private extension MKPolyline {
 }
 
 @MainActor
-private extension UIImage {
-    static func drawn(_ size: CGFloat, _ height: CGFloat? = nil, _ draw: (CGRect) -> Void) -> UIImage {
+extension UIImage {
+    private static func drawn(_ size: CGFloat, _ height: CGFloat? = nil, _ draw: (CGRect) -> Void) -> UIImage {
         let size = CGSize(width: size, height: height ?? size)
         return UIGraphicsImageRenderer(size: size).image { _ in draw(CGRect(origin: .zero, size: size)) }
     }
 
-    static let start = dot(16)
-    static let rough = dot(18)
+    fileprivate static let start = dot(16)
+    fileprivate static let rough = dot(18)
 
     private static func dot(_ size: CGFloat) -> UIImage {
         drawn(size) { box in
@@ -439,7 +468,7 @@ private extension UIImage {
         }
     }
 
-    static let finish = drawn(24) { box in
+    fileprivate static let finish = drawn(24) { box in
         UIColor.white.setFill()
         UIBezierPath(roundedRect: box, cornerRadius: 4).fill()
         UIColor(0x121412).setFill()
@@ -452,7 +481,7 @@ private extension UIImage {
         border.stroke()
     }
 
-    static let car = drawn(50, 58) { box in
+    fileprivate static let car = drawn(50, 58) { box in
         let arrow = UIBezierPath()
         for (i, spot) in [(0, -26), (22, 26), (0, 13), (-22, 26)].enumerated() {
             let point = CGPoint(x: box.midX + CGFloat(spot.0), y: box.midY + CGFloat(spot.1))
@@ -464,8 +493,8 @@ private extension UIImage {
         fill(arrow, .white)
     }
 
-    static let smallCrest = crest(CGSize(width: 28, height: 20))
-    static let largeCrest = crest(CGSize(width: 46, height: 32))
+    fileprivate static let smallCrest = crest(CGSize(width: 28, height: 20))
+    fileprivate static let largeCrest = crest(CGSize(width: 46, height: 32))
 
     /// Dark, so that it is not taken for a grade.
     private static func crest(_ size: CGSize) -> UIImage {
@@ -483,7 +512,7 @@ private extension UIImage {
 
     private static var corners: [Int: UIImage] = [:]
 
-    static func corner(_ grade: Int, size: CGFloat, text: CGFloat) -> UIImage {
+    fileprivate static func corner(_ grade: Int, size: CGFloat, text: CGFloat) -> UIImage {
         let key = grade * 100 + Int(size)
         if let made = corners[key] { return made }
         let image = drawn(size) { box in
@@ -498,6 +527,47 @@ private extension UIImage {
         }
         corners[key] = image
         return image
+    }
+
+    /// A junction's arrow, on green.
+    fileprivate static func turn(_ sign: Sign, size: CGFloat) -> UIImage {
+        drawn(size) { box in
+            let tile = UIBezierPath(roundedRect: box.insetBy(dx: 1, dy: 1), cornerRadius: 4)
+            tile.lineWidth = 2
+            fill(tile, .guide)
+            draw(sign, in: box.insetBy(dx: 2, dy: 2), .white)
+        }
+    }
+
+    /// A corner's or a turn's sign on its colour, to its very edge.
+    static func tile(_ look: SignLook, size: CGFloat) -> UIImage {
+        drawn(size) { box in
+            UIColor(look.color).setFill()
+            UIRectFill(box)
+            draw(look.sign, in: box, UIColor(look.ink))
+        }
+    }
+
+    private static func draw(_ sign: Sign, in box: CGRect, _ color: UIColor) {
+        func line(_ spots: [Sign.Spot]) -> UIBezierPath {
+            let line = UIBezierPath()
+            for (i, spot) in spots.enumerated() {
+                let point = CGPoint(x: box.minX + spot.x * box.width / 100, y: box.minY + spot.y * box.width / 100)
+                if i == 0 { line.move(to: point) } else { line.addLine(to: point) }
+            }
+            line.lineWidth = Sign.roadWidth * box.width / 100
+            line.lineJoinStyle = .round
+            return line
+        }
+        color.withAlphaComponent(0.4).setStroke()
+        for road in sign.others { line(road).stroke() }
+        color.set()
+        line(sign.road).stroke()
+        line(sign.arrow).fill()
+        let r = Sign.ballRadius
+        UIBezierPath(ovalIn: CGRect(
+            x: box.minX + (sign.ball.x - r) * box.width / 100, y: box.minY + (sign.ball.y - r) * box.width / 100,
+            width: 2 * r * box.width / 100, height: 2 * r * box.width / 100)).fill()
     }
 
     private static func fill(_ path: UIBezierPath, _ color: UIColor) {

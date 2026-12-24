@@ -13,6 +13,10 @@ private let atTheStart = 110.0 // metres; a corner this near cannot wait until t
 private let minTalkingSpeed = 2.0 // m/s; below this the car is parked or in a queue
 private let stuckAfter = 2.0 // seconds that a voice may be busy beyond twice the time its phrase takes
 
+private let warnWithin = 25.0 // seconds before a turn from which to give early word of it...
+private let warnBefore = 125.0 // ...metres before it, nearer than which its own call is early enough...
+private let quiet = 4.0 // ...and seconds of silence that must be left before the next phrase
+
 private let tight = 3 // the gentlest grade that counts as tight
 
 private let maxChain = 3 // corners in one phrase
@@ -20,12 +24,14 @@ private let lookahead = 2 * maxChain // notes considered when deciding how early
 
 public struct Call: Equatable, Sendable {
     public var text: String
-    /// Never a crest, so it is empty for a crest on its own.
+    /// Never a crest or a turn, so it is empty for one of those on its own.
     public var corners: [Corner]
 }
 
 /// Decides what to say and when. Each unmuted corner is called once or marked
 /// missed. One that needs slowing down for is called again if its note has faded.
+/// A turn is called like a corner, and where there is time for it early word of it
+/// is given as well.
 struct Caller {
     enum Status { case pending, called, missed }
 
@@ -35,22 +41,27 @@ struct Caller {
     var pace: Pace
     private var states: [Status]
     private var heard: [String: (end: Double, times: Int)] = [:] // when a note was last over, how often said
+    private var warned: Set<String> = [] // ids of turns of which early word was given
     private var next = 0 // everything before this is behind the car
     private var lastCall: Double? // time of the last phrase
     private var patience: Double? // time from which a voice that is still busy must be stuck
 
-    /// `notes` are corners and crests in the order of the road (see joinCrests).
+    /// `notes` are corners, crests and turns in the order of the road (see joinCrests and
+    /// joinTurns). `corners` are all the car slows for, those that are junctions too.
     /// `seconds` tells how long the voice takes to say a text.
-    init(_ notes: [any Note], _ wording: Wording, seconds: @escaping (String) -> Double = speechSeconds) {
+    init(
+        _ notes: [any Note], _ wording: Wording, corners: [Corner]? = nil,
+        seconds: @escaping (String) -> Double = speechSeconds
+    ) {
         self.wording = wording
         self.seconds = seconds
-        pace = Pace(notes.compactMap { $0 as? Corner })
+        pace = Pace(corners ?? notes.compactMap { $0 as? Corner })
         self.notes = notes.filter { !$0.muted }
         states = self.notes.map { _ in .pending }
     }
 
     /// How many different corners have been called.
-    var called: Int { notes.filter { !isCrest($0) && heard[$0.id] != nil }.count }
+    var called: Int { notes.filter { $0 is Corner && heard[$0.id] != nil }.count }
 
     /// Muted corners stay pending: they are never called and never missed.
     func status(_ id: String) -> Status {
@@ -59,7 +70,10 @@ struct Caller {
 
     /// Makes every corner that starts beyond `s` callable again, unless the driver has only just heard it.
     mutating func rewind(_ s: Double, _ time: Double) {
-        for (i, note) in notes.enumerated() where note.entry > s && !isFresh(note, time) { states[i] = .pending }
+        for (i, note) in notes.enumerated() where note.entry > s && !isFresh(note, time) {
+            states[i] = .pending
+            warned.remove(note.id)
+        }
     }
 
     /// Corners passed before the car could be placed on the route: said once, before it sets off.
@@ -77,7 +91,8 @@ struct Caller {
         var ahead = unsaid(s, speed, time)
         while !ahead.isEmpty {
             let chain = chainLength(ahead)
-            if startIn(ahead, chain) > slack(ahead, chain) { return nil }
+            let startIn = startIn(ahead, chain)
+            if startIn > slack(ahead, chain) { return warn(ahead, startIn, s, time) }
             if wouldMislead(ahead.prefix(chain), front) { return nil }
 
             if let fit = bestFit(ahead.prefix(chain)) { return call(fit.notes, fit.text, time) }
@@ -118,6 +133,19 @@ struct Caller {
         lastCall = time
         patience = time + 2 * seconds + stuckAfter
         return Call(text: text, corners: notes.compactMap { $0 as? Corner })
+    }
+
+    /// Early word of the next turn, if it is some way off and nothing else has to be said for `room` seconds.
+    private mutating func warn(_ ahead: [Pace.Ahead], _ room: Double, _ s: Double, _ time: Double) -> Call? {
+        guard let turn = notes[next...].first(where: { $0.kind == .turn }) as? Turn,
+              let place = ahead.first(where: { $0.note.id == turn.id }),
+              turn.way != .finish, !warned.contains(turn.id), heard[turn.id] == nil else { return nil }
+        let metres = turn.entry - s
+        if place.entry > warnWithin || metres < warnBefore { return nil }
+        let text = warningFor(turn, metres)
+        if seconds(text) + quiet > room { return nil }
+        warned.insert(turn.id)
+        return call([], text, time)
     }
 
     private func index(_ note: any Note) -> Int { notes.firstIndex { $0.id == note.id }! }
@@ -186,12 +214,13 @@ struct Caller {
         return isNext && lead < tooSoon ? slackIfNext : PaceNotesCore.slack
     }
 
-    /// Whether a driver slowing for the corner in front would take a tight one in this phrase for that.
+    /// Whether a driver slowing for the corner in front would take a tight one, or a turn, in this phrase for that.
     private func wouldMislead(_ chain: ArraySlice<Pace.Ahead>, _ front: Corner?) -> Bool {
         guard let front, chain[0].note.id != front.id else { return false }
+        if (chain[0].note as? Turn)?.corners.contains(front.id) == true { return false }
         return chain.contains { place in
-            guard let corner = place.note as? Corner else { return false }
-            return corner.tightGrade <= tight && corner.entry - front.exit > into
+            let isTight = ((place.note as? Corner)?.tightGrade ?? .max) <= tight
+            return (isTight || place.note.kind == .turn) && place.note.entry - front.exit > into
         }
     }
 

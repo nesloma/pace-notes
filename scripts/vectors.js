@@ -7,12 +7,13 @@ import { demoPoints } from "../src/core/demo-stage.js";
 import { Drive } from "../src/core/drive.js";
 import { deg, travel } from "../src/core/geo.js";
 import { joinLegs } from "../src/core/legs.js";
-import { noteFor, speechSeconds, WORDINGS } from "../src/core/notes.js";
+import { noteFor, speechSeconds, warningFor, WORDINGS } from "../src/core/notes.js";
 import { buildPath, placesNear } from "../src/core/path.js";
 import { applyReviews, makeReview, reviewCrests } from "../src/core/reviews.js";
 import { SimCar } from "../src/core/sim.js";
+import { findTurns, joinTurns, readDirection } from "../src/core/turns.js";
 import { GROUND } from "../tests/ground.js";
-import { arc, messyPoints, roadPoints } from "../tests/road.js";
+import { arc, directed, messyPoints, roadPoints } from "../tests/road.js";
 
 const ROADS = {
   "hairpin after a two-point straight": [[300], arc(15, -178), [120]],
@@ -156,6 +157,59 @@ function hills() {
   return { points, z: line(0.1, 0.05, 0.05), left: line(0.1, 0.1, 0.05), right: line(0.1, 0.05, 0.05) };
 }
 
+/** Routes with directions: name to the legs they were planned as, and the points of the route itself. */
+function directedRoads() {
+  const town = directed([
+    [70], "Turn left onto Oak St", arc(8, -90), [90], "Turn right onto Elm St", arc(8, 90), [500],
+    "Take a slight right turn onto Hill Rd", arc(300, 14), [300], arc(40, 70), [60], arc(30, -80), [240],
+    "At the roundabout, take the second exit onto Lake Rd toward Town", arc(25, 30), arc(18, -60), [400],
+    "Keep left onto Lake Rd", arc(45, -70), [350], "Take exit 9 onto US-1", arc(90, 30), [700],
+    arc(12, 90), "Turn right onto Pine St", [200], arc(35, -60), [150], "Prepare to park your car near Pine St", [40],
+  ]);
+  const ring = directed([
+    [500], arc(25, 40), arc(18, -100), "At the roundabout, continue onto Elm St", arc(20, 60), [900],
+    "Continue onto High St", [300], "Take a sharp left turn", arc(9, -150), [450],
+    "Turn left onto Oak St", arc(12, -45), "Turn left onto Ash St", arc(12, -45), [250],
+  ]);
+  // Right into a dead end, back, and straight over. Then past a junction, back, and left at it.
+  const first = directed([[600], "Turn right onto Side Rd", arc(8, 90), [300]]);
+  const next = directed([[300], [500], "Turn right onto Elm St", arc(8, 90), [400]], { start: first.points.at(-1), heading: 270 });
+  const last = directed([[150], "Turn left onto Fir St", arc(8, -90), [500]], { start: next.points.at(-1), heading: 180 });
+  const loop = [first, next, last];
+  return {
+    "a town, a fork, a roundabout and an exit": { legs: [town.steps], points: town.points },
+    "straight over a roundabout, and two steps on one bend": { legs: [ring.steps], points: ring.points },
+    "a loop with its U-turns cut out": {
+      legs: loop.map(({ steps }) => steps), points: joinLegs(loop.map(({ points }) => points)),
+    },
+  };
+}
+
+function turnLog(name, { legs, points }) {
+  const plain = legs.map((steps) => steps.map((step) => ({ text: step.text, points: step.points.map(roundPoint) })));
+  const route = points.map(roundPoint);
+  const path = buildPath(route);
+  const corners = applyReviews(findCorners(path), []);
+  const turns = findTurns(path, corners, plain);
+  return {
+    name,
+    points: route,
+    legs: plain,
+    turns: turns.map((turn) => ({
+      ...turn, at: roundPoint(turn.at), note: noteFor(turn, "numeric"), early: warningFor(turn, 420),
+    })),
+    notes: joinTurns(joinCrests(corners, []), turns).map((note) => note.id),
+  };
+}
+
+const DIRECTIONS = [
+  "", "Mind the sheep", "Turn left onto Oak St", "Take a slight right turn onto Cañada Ln", "Take a sharp left turn",
+  "Keep right onto AR-23 toward Huntsville, Eureka Springs", "Take exit 9 onto Alt US-74 E, US-74-A East toward Knoxville",
+  "Take the exit on the left", "Take the ramp onto I-280 South", "Continue onto S Main St", "Make a U-turn", "Take a right",
+  "At the roundabout, take the third exit onto River Rd", "At the roundabout, turn left onto Bolton Rd",
+  "At the traffic circle, continue onto Elm St toward City Centre, Long and Short Stay",
+];
+
 const crestAt = (s) => ({ id: `crest${s}`, kind: "crest", entry: s, exit: s });
 
 /**
@@ -165,11 +219,14 @@ const crestAt = (s) => ({ id: `crest${s}`, kind: "crest", entry: s, exit: s });
  * at `detour.back`.
  */
 function driveLog(
-  name, road, points, { noise = 0, alter = (fix) => fix, crests, stop, cap, detour, stuck = false } = {},
+  name, road, points, { noise = 0, alter = (fix) => fix, crests, turns, stop, cap, detour, stuck = false } = {},
 ) {
   const path = buildPath(points);
   const corners = applyReviews(findCorners(path), []);
-  const route = { name, kind: "demo", path, duration: null, corners, crests: crests?.map(crestAt) };
+  const route = {
+    name, kind: "demo", path, duration: null, corners, crests: crests?.map(crestAt),
+    turns: turns && findTurns(path, corners, turns),
+  };
   const car = new SimCar(route, { noise, seed: 7 });
   const drive = new Drive(route);
   const fixes = [];
@@ -236,10 +293,12 @@ export function vectors() {
   const [soon, pairs] = [soonName, pairsName].map((name) => roadPoints(ROADS[name]).map(roundPoint));
   const silent = (fix) => ({ ...fix, speed: null, heading: null });
   const bend = findCorners(buildPath(demo))[0];
+  const directions = Object.entries(directedRoads()).map(([name, road]) => turnLog(name, road));
+  const [town, ring, loop] = directions;
   const review = makeReview(bend, { grade: 1, shape: null, remark: "gravel" });
   return {
     about:
-      "Drives: 10 ticks per second from time 0; each fix is delivered on the tick matching its time; the voice is busy from the first to the last tick of each pair; next is the corners shown, every 10 s; crests are where they are along the road, which is the one of that name under corners. Crests: heights are at heightPoints and heightsBeside at askedBeside.",
+      "Drives: 10 ticks per second from time 0; each fix is delivered on the tick matching its time; the voice is busy from the first to the last tick of each pair; next is the corners shown, every 10 s; crests are where they are along the road, which is the one of that name under corners, or under turns with its turns. Crests: heights are at heightPoints and heightsBeside at askedBeside.",
     corners: [
       ...Object.entries(ROADS).map(([name, segments]) => {
         const points = roadPoints(segments).map(roundPoint);
@@ -264,6 +323,8 @@ export function vectors() {
         .map(([name, ground]) => crestLog(`${name}, the other way, unknown at the ends`, ground, { back: true, gap: 60 })),
       crestLog("made-up hills, two of them too high", hills()),
     ],
+    directions: DIRECTIONS.map((text) => ({ text, says: readDirection(text) })),
+    turns: directions,
     drives: [
       driveLog("clean", "demo stage", demo),
       driveLog("noisy, with a tunnel", "demo stage", demo, {
@@ -293,6 +354,13 @@ export function vectors() {
       driveLog("rejoins the route further back", messyName, messy, { detour: { from: 700, to: 850, back: 350 } }),
       // Alone, hiding a corner, in one, in one and hiding the next.
       driveLog("over crests", "demo stage", demo, { crests: [800, 1090, 1700, 2580, 3010, 3465] }),
+      driveLog("with turns", town.name, town.points, { turns: town.legs }),
+      driveLog("with turns and crests, noisy", town.name, town.points, { turns: town.legs, crests: [900, 1700, 2500], noise: 4 }),
+      driveLog("with turns, in a queue", ring.name, ring.points, {
+        turns: ring.legs,
+        cap: (s, time) => (s < 380 || s > 520 ? Infinity : time % 12 < 7 ? 5 : 0),
+      }),
+      driveLog("a loop with turns", loop.name, loop.points, { turns: loop.legs }),
     ],
   };
 }

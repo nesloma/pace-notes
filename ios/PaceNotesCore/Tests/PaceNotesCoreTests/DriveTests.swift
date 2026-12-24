@@ -13,7 +13,7 @@ final class DriveTests: XCTestCase {
         while let fix = car.step(0.1) {
             let isWhole = abs(fix.time - fix.time.rounded()) < 0.01
             let view = drive.step(time: fix.time, fix: isWhole ? fix : nil, busy: fix.time < quietAt)
-            XCTAssertFalse(view.next.contains { $0.corner.muted })
+            XCTAssertFalse(view.next.contains { $0.note.muted })
             guard let say = view.say else { continue }
             calls.append((fix.time, say))
             quietAt = fix.time + seconds(say.text)

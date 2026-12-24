@@ -11,7 +11,8 @@ GPS fix ─► tracker (where am I on the path?) ─► caller (what to say now?
                                    pace (when will the car be where?)
 ```
 
-Crests join the corners if the heights of the road are known. Only the iPhone app asks for them.
+Crests join the corners if the heights of the road are known, and turns if the route came with written
+directions. Only the iPhone app asks for either.
 
 ## Rules
 
@@ -51,7 +52,17 @@ Corner  = {
 
 Crest   = { id: "crest3", kind: "crest", entry, exit /* the same place */, at, heading, muted /* by reviewCrests */ }
 
-Route   = { name, kind: "destination" | "loop" | "demo", path: Path, corners: Corner[], crests?: Crest[], duration /* s */ }
+Turn    = {
+  id: "turn2", kind: "turn",
+  way: "left" | "right" | "sharp …" | "bear …" | "keep …" | "exit …" | "exit" | "straight" | "back" | "finish",
+  roundabout: null | 0..8, // the exit to take; 0 if the directions do not number it
+  road: null | name,       // shown, never spoken
+  entry, exit, at, heading,
+  corners: [ids],          // that are the junction itself: the turn is called in their place
+  muted: false, crest,     // as in a corner
+}
+
+Route   = { name, kind: "destination" | "loop" | "demo", path: Path, corners: Corner[], crests?: Crest[], turns?: Turn[], duration /* s */ }
 
 Fix     = { point, accuracy /* m */, speed /* m/s or null */, heading /* deg or null */, time /* s */ }
 ```
@@ -64,7 +75,8 @@ Fix     = { point, accuracy /* m */, speed /* m/s or null */, heading /* deg or 
 | `path.js` | `buildPath(points)` (merges points under 2 m apart, cuts small overshoots), `pointAt(path, s)`, `slice(path, from, to)`, `placesNear(path, point, reach)` |
 | `corners.js` | `findCorners(path)`, `gradeForRadius(r)`, `GRADE_RADII` |
 | `crests.js` | `heightPoints(path)`, `findCrests(path, heights)`, `pointsBeside(path, crests)`, `confirmCrests(crests, heights)`, `joinCrests(corners, crests)` |
-| `notes.js` | `noteFor(note, wording, { brief })`, `phraseFor(notes, wording, { brief })`, `hasCrest(corner)`, `roundMetres(metres)`, `speechSeconds(text)`, `WORDINGS = ["numeric","descriptive"]` |
+| `turns.js` | `findTurns(path, corners, legs)`, `readDirection(text)`, `joinTurns(notes, turns)` |
+| `notes.js` | `noteFor(note, wording, { brief })`, `phraseFor(notes, wording, { brief })`, `warningFor(turn, metres)`, `hasCrest(corner)`, `roundMetres(metres)`, `speechSeconds(text)`, `WORDINGS = ["numeric","descriptive"]` |
 | `reviews.js` | `makeReview(corner, changes)`, `applyReviews(corners, reviews)`, `reviewCrests(crests, reviews)`, `putReview(reviews, review)`, `removeReview(reviews, corner)`, `reviewFor(reviews, corner)` |
 | `pace.js` | `class Pace`: predicts how the car will move along the road ahead |
 | `caller.js` | `class Caller` |
@@ -75,7 +87,7 @@ Fix     = { point, accuracy /* m */, speed /* m/s or null */, heading /* deg or 
 | `sim.js` | `class SimCar(route)`: a simulated car that emits fixes, driving as `Pace` expects |
 | `demo-stage.js` | `demoPoints()` |
 
-A *note* below is a corner or a crest. Distances along the road are always rounded by
+A *note* below is a corner, a crest or a turn. Distances along the road are always rounded by
 `roundMetres`, spoken or shown: to 10 m up to 100 m, then to 50 m.
 
 ### Pace
@@ -91,12 +103,13 @@ now; `slowingFor(s, speed) → Corner | null`; `after(seconds, s, speed) → { s
 
 ### Caller
 
-`new Caller(notes, wording, { seconds })`, with notes from `joinCrests` and `seconds(text)` the time
+`new Caller(notes, wording, { corners, seconds })`, with notes from `joinCrests` and `joinTurns`,
+`corners` all that the car slows for, those that are junctions too, and `seconds(text)` the time
 the voice takes, if known; `step({ s, speed, time, busy }) → null | { text, corners }`;
 `open({ time, busy })` says the corners in the first 110 m while the car still waits at the start: on a
 loop it is only placed on the route after 20 to 100 m. `status(id) → "pending" | "called" | "missed"`;
 `rewind(s, time)` makes notes beyond `s` pending again, but for those only just heard.
-`corners` never holds a crest, and no crest is counted as called.
+`corners` never holds a crest or a turn, and neither is counted as called.
 
 A phrase must *end* 1.2 s before the car will start slowing for its corner, going by `Pace`: not by a
 table of lead times, nor by the speed the car happens to have now. If the next corner would need
@@ -112,6 +125,8 @@ in. If the car turns out to be further back, the corner is open again. Muted one
   would sound like five.
 - **One at a time.** While the car slows for one corner, no other tight one (1 to 3) is named, unless the
   road runs straight from one into the other.
+- **Turns** are called like corners. Early word of the next one, "in 300, turn left", is given once, from
+  25 s before it and no nearer than 125 m, if 4 s of silence are left before the next phrase.
 - **A stuck voice.** `busy` defers a call, but only for twice the time the last phrase takes, and 2 s, or
   for 4 s at the start. Then the voice is taken to be stuck and is given the next call, so it must drop
   whatever it still holds.
@@ -127,6 +142,15 @@ The same crests are found in both directions.
 `joinCrests` puts them among the corners. They are called in the order of the road, with the words used
 between corners: "left 4 over crest" if it is in the corner, else "crest into left 4", "crest, 100, right 1",
 "left 4 into crest". Every corner up to 120 m behind a crest is told before the crest.
+
+### Turns
+
+`legs` holds, for each separately planned part of a route, its steps: `{ text, points }`, a stretch of road
+and what the directions say to do at the end of it. `findTurns` puts each junction on the path and reads
+its text, which has to be English. On a loop, with its U-turns cut out, the route may meet a junction from
+another side than its leg did, or leave it by another road. Then the directions do not hold, and the
+shape of the road says which way to turn. A bend that is the junction itself is not called as a corner as well.
+The last turn is the finish.
 
 ### Tracker
 
@@ -148,7 +172,7 @@ only when a new one arrived; between fixes the car goes on as `Pace` predicts, f
 View = {
   status: "waiting" | "weak-gps" | "locating" | "on" | "off" | "wrong-way" | "finished",
   s, speed, point, heading,
-  next: [{ corner, distance, crest, called }], // up to 4 corners ahead, nearest first; distance to entry, 0 while in it;
+  next: [{ corner, distance, crest, called }], // up to 4 corners or turns ahead, nearest first; distance to entry, 0 while in it;
                                              // crest: null | metres to one before or in the corner, if still ahead
   say: null | { text, corners },
   stats: { distance, time, topSpeed, called },
@@ -209,11 +233,12 @@ engine change, run `npm run vectors`, review the diff, and change both engines t
 
 | Part | Does |
 | --- | --- |
-| `AppModel` | All state and actions; the ten-times-a-second drive loop |
+| `AppModel` | All state and actions, one for the phone and the car; the ten-times-a-second drive loop |
 | `Planner` | Places and lengths into routes with notes |
 | `Services/` | Core Location, speech, MapKit search and directions, storage, recordings |
 | `Parts/RouteMap` | The map: whole route, or following the car |
 | `Screens/` | One file per screen |
+| `CarPlay/` | The car's screen: `CarPlayScene` has the map, `CarGuide` everything over it |
 
 MapKit has no stops along the way, so a loop is four routes joined end to end. Each leg ignores
 which way the car arrived, so `joinLegs` then cuts out every U-turn and the road driven there
@@ -221,3 +246,28 @@ and back to it, and building the path cleans up small overshoots at the joins. A
 start on another road than the last one ended on; then the last leg is asked for again, to
 there. Apple limits how often an app may ask, so legs are requested one at a time and the
 search ends at the first good loop.
+
+Three files of the core have no twin in `src/core/`: `Sign.swift` and `Display.swift`, for drawing, and
+`Rejoin.swift`. After 6 s off the route, or 12 s the wrong way along it, the app asks Maps for a road back
+to it, `rejoinPlace` choosing where. `rejoin` makes one route of that road and what is left of the old
+one, with new corners, and the crests and turns that are still on it. It asks at most every 20 s. Without a
+connection the old route stays, and notes start again on it.
+
+### CarPlay
+
+The car's screen shows the same `AppModel` as the phone, so a drive can be started on either and
+ended on the other. Apple draws the buttons, lists, cards and alerts; the app gives it what to say, and the map.
+Corners and turns are the *maneuvers* of a navigation session.
+
+**Apple has to approve it.** Ask at https://developer.apple.com/contact/carplay/ for a navigation app. Once the
+permission is on the app's identifier, let phones have it too: in the project's build settings,
+`CODE_SIGN_ENTITLEMENTS` = `CarPlay.entitlements`, which until then is set for the simulator only, as a phone
+refuses an app that claims it without approval.
+
+Learnt the hard way:
+
+- CarPlay replaces a card colour that has less than 7:1 contrast with both black and white.
+- `resumeTrip` is only for after `pauseTrip(for: .rerouting)`; after another pause it crashes the app. New
+  `upcomingManeuvers` end any pause, so it is not used.
+- A simulator checks such rules only if CarPlay has been switched on in it. Xcode 27.3 has no window for a
+  car's screen, so `-show car` draws a sketch of one: see `ios-design.md`.

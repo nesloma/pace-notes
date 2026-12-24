@@ -105,7 +105,7 @@ struct FinishScreen: View {
 
     private var called: some View {
         let count = summary.stats.called
-        let all = summary.route.corners.filter { !$0.muted }.count
+        let all = summary.corners
         let words = count < all ? "of \(all) corners called" : count == 1 ? "corner called" : "corners called"
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text("\(count)").font(.system(size: 120, weight: .heavy)).minimumScaleFactor(0.5).lineLimit(1)
@@ -115,7 +115,8 @@ struct FinishScreen: View {
     }
 
     private func corners(tallest: CGFloat) -> some View {
-        let counts = (1...6).map { grade in summary.route.corners.filter { $0.tightGrade == grade && !$0.muted }.count }
+        let called = summary.route.calledCorners
+        let counts = (1...6).map { grade in called.filter { $0.tightGrade == grade }.count }
         let most = max(1, counts.max() ?? 1)
         return VStack(alignment: .leading, spacing: 8) {
             Text("Corners on this route").font(.headline)

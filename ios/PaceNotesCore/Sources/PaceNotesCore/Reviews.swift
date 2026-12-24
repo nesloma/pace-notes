@@ -66,8 +66,8 @@ public struct Changes: Codable, Equatable, Sendable {
 /// A correction. It belongs to a place and a direction of travel, not to a corner
 /// id, so it reappears on any later route round the same bend.
 public struct Review: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case crest }
-    /// Nil for a corner's. Of a crest's changes only `muted` counts.
+    public enum Kind: String, Codable, Sendable { case crest, turn }
+    /// Nil for a corner's; there are none of turns. Of a crest's changes only `muted` counts.
     public var kind: Kind?
     public var at: Point
     public var heading: Double
@@ -146,6 +146,7 @@ public protocol Placed {
 }
 extension Corner { public var kind: Review.Kind? { nil } }
 extension Crest { public var kind: Review.Kind? { .crest } }
+extension Turn { public var kind: Review.Kind? { .turn } }
 extension Review: Placed {}
 
 private func isSameApex(_ a: some Placed, _ b: some Placed) -> Bool {

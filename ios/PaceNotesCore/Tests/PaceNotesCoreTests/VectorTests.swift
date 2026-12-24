@@ -35,6 +35,27 @@ final class VectorTests: XCTestCase {
             var review: Review?
             var notesReviewed: [Listed]?
         }
+        struct Direction: Decodable { var text: String; var says: Told? }
+        struct Directed: Decodable {
+            struct Expected: Decodable {
+                var turn: Turn
+                var note: String
+                var early: String
+
+                private enum Key: String, CodingKey { case note, early }
+
+                init(from decoder: Decoder) throws {
+                    turn = try Turn(from: decoder)
+                    let words = try decoder.container(keyedBy: Key.self)
+                    (note, early) = (try words.decode(String.self, forKey: .note), try words.decode(String.self, forKey: .early))
+                }
+            }
+            var name: String
+            var points: [Point]
+            var legs: [[RouteStep]]
+            var turns: [Expected]
+            var notes: [String]
+        }
         struct Said: Decodable { var time: Double; var s: Double; var text: String }
         struct Changed: Decodable, Equatable { var time: Double; var status: String }
         struct Shown: Decodable { var id: String; var distance: Double; var crest: Double?; var called: Bool }
@@ -53,6 +74,8 @@ final class VectorTests: XCTestCase {
         var legs: [Joined]
         var review: Reviewed
         var crests: [Hill]
+        var directions: [Direction]
+        var turns: [Directed]
         var drives: [Run]
     }
 
@@ -64,6 +87,12 @@ final class VectorTests: XCTestCase {
     }()
 
     private func route(_ name: String) throws -> Route {
+        if let road = vectors.turns.first(where: { $0.name == name }) {
+            let path = try XCTUnwrap(Path(road.points))
+            let corners = findCorners(path)
+            return Route(
+                name: name, kind: .destination, path: path, corners: corners, turns: findTurns(path, corners, road.legs))
+        }
         let road = try XCTUnwrap(vectors.corners.first { $0.name == name })
         let path = try XCTUnwrap(Path(road.points))
         return Route(name: name, kind: .demo, path: path, corners: findCorners(path))
@@ -130,6 +159,30 @@ final class VectorTests: XCTestCase {
             made.at = review.at
             XCTAssertEqual(made, review, hill.name)
             XCTAssertEqual(list([review]), hill.notesReviewed, hill.name)
+        }
+    }
+
+    func testDirections() {
+        for direction in vectors.directions {
+            XCTAssertEqual(readDirection(direction.text), direction.says, direction.text)
+        }
+    }
+
+    func testTurns() throws {
+        for road in vectors.turns {
+            let route = try route(road.name)
+            XCTAssertEqual(route.turns.count, road.turns.count, road.name)
+            for (turn, expected) in zip(route.turns, road.turns) {
+                XCTAssertLessThan(distance(turn.at, expected.turn.at), 0.05, road.name)
+                XCTAssertEqual(turn.entry, expected.turn.entry, accuracy: 0.01, road.name)
+                XCTAssertEqual(turn.exit, expected.turn.exit, accuracy: 0.01, road.name)
+                var same = turn
+                (same.at, same.entry, same.exit) = (expected.turn.at, expected.turn.entry, expected.turn.exit)
+                XCTAssertEqual(same, expected.turn, road.name)
+                XCTAssertEqual(noteFor(turn, .numeric), expected.note, road.name)
+                XCTAssertEqual(warningFor(turn, 420), expected.early, road.name)
+            }
+            XCTAssertEqual(route.notes.map(\.id), road.notes, road.name)
         }
     }
 

@@ -10,6 +10,8 @@ struct Road {
     var points: [Point]
     var length: Double
     var duration: Double
+    /// Written directions. A loop has a list of them for each part that was planned separately.
+    var directions: [[RouteStep]] = []
 }
 
 /// Search and directions from Apple Maps.
@@ -50,7 +52,9 @@ struct Roads {
         request.highwayPreference = avoidHighways ? .avoid : .any
         do {
             return try await MKDirections(request: request).calculate().routes.map { route in
-                Road(points: route.polyline.points, length: route.distance, duration: route.expectedTravelTime)
+                Road(
+                    points: route.polyline.points, length: route.distance, duration: route.expectedTravelTime,
+                    directions: [route.steps.map { RouteStep(text: $0.instructions, points: $0.polyline.points) }])
             }
         } catch {
             throw explain(error, notFound: .noRoute)

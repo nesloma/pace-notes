@@ -12,9 +12,16 @@ const SPEECH_START = 0.3; // seconds
 const SPEECH_SYLLABLE = 0.22;
 const SPEECH_COMMA = 0.15;
 
-/** The note for one corner or crest. The brief form is only direction plus the tightest grade, or the shape. */
+const TURN_WORDS = {
+  left: "turn left", right: "turn right", "sharp left": "turn sharp left", "sharp right": "turn sharp right",
+  straight: "straight on", back: "turn around", exit: "take the exit",
+};
+const EXITS = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"];
+
+/** The note for one corner, crest or turn. The brief form is only direction plus the tightest grade, or the shape. */
 export function noteFor(corner, wording, { brief = false } = {}) {
   if (corner.kind === "crest") return "crest";
+  if (corner.kind === "turn") return turnWords(corner, brief);
   const descriptive = wording === "descriptive";
   const gradeText = (grade) => (descriptive ? GRADE_WORDS[grade - 1] : String(grade));
   const words = [corner.dir === "L" ? "left" : "right"];
@@ -32,6 +39,16 @@ export function noteFor(corner, wording, { brief = false } = {}) {
   const note = words.join(" ");
   return corner.remark ? `${note}, ${corner.remark}` : note;
 }
+
+/** What to do at a junction. Its other words are for the screen: names of roads take too long to say. */
+function turnWords({ way, roundabout }, brief = false) {
+  // Besides those: "bear left", "keep right", "exit right" and "finish".
+  const words = roundabout ? `${EXITS[roundabout]} exit` : (TURN_WORDS[way] ?? way);
+  return roundabout === null || brief ? words : `roundabout, ${words}`;
+}
+
+/** Early word of a turn, for finding the right lane or the right road. */
+export const warningFor = (turn, metres) => `in ${roundMetres(metres)}, ${turnWords(turn)}`;
 
 /** Whether a crest is in the corner. One that hides it comes before it (see joinCrests). */
 export const hasCrest = (corner) => (corner.crest ?? -Infinity) >= corner.entry;

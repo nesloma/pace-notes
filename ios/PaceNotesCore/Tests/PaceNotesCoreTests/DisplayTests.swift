@@ -37,6 +37,46 @@ final class DisplayTests: XCTestCase {
         }
     }
 
+    func testTurnSigns() throws {
+        let path = try XCTUnwrap(Path(demoPoints()))
+        for way in Way.allCases {
+            let sign = Sign(turn(way), on: path)
+            let tip = sign.arrow[0]
+            let bend = sign.road.last { hypot($0.x - tip.x, $0.y - tip.y) > 30 }!
+            switch way.side {
+            case .left?: XCTAssertLessThan(tip.x, bend.x, way.rawValue)
+            case .right?: XCTAssertGreaterThan(tip.x, bend.x, way.rawValue)
+            case nil where way == .back: XCTAssertGreaterThan(tip.y, bend.y)
+            case nil: XCTAssertEqual(tip.x, bend.x, accuracy: 0.01, way.rawValue)
+            }
+            for spot in [sign.ball] + sign.road + sign.arrow + sign.others.joined() {
+                XCTAssert((0...100).contains(spot.x) && (0...100).contains(spot.y), way.rawValue)
+            }
+        }
+        XCTAssertEqual(Sign(turn(.left), on: path).others.count, 2)
+    }
+
+    func testTurnWords() {
+        XCTAssertEqual(Way.allCases.map { turn($0).mark }, [
+            "Left", "Right", "Straight on", "Turn around", "Exit", "Finish", "Sharp left", "Sharp right", "Bear left",
+            "Bear right", "Keep left", "Keep right", "Exit left", "Exit right",
+        ])
+        XCTAssertEqual(turn(.keepRight).shortMark, "Right")
+        XCTAssertEqual(turn(.straight).shortMark, "Ahead")
+        XCTAssertEqual(turn(.left, road: "Elm St").rest, "Elm St")
+        XCTAssertEqual(turn(.left).rest, "")
+        let round = turn(.left, roundabout: 3, road: "A367")
+        XCTAssertEqual([round.mark, round.shortMark, round.rest], ["3rd exit", "3rd", "Roundabout, A367"])
+        XCTAssertEqual(turn(.left, roundabout: 0).mark, "Left")
+        XCTAssertEqual(turn(.right).line(.numeric), "Turn right")
+    }
+
+    private func turn(_ way: Way, roundabout: Int? = nil, road: String? = nil) -> Turn {
+        Turn(
+            id: "t", way: way, roundabout: roundabout, road: road, entry: 600, exit: 640,
+            at: Point(longitude: 0, latitude: 0), heading: 0)
+    }
+
     func testText() {
         XCTAssertEqual(roadText(94), "90 m")
         XCTAssertEqual(roadText(344), "350 m")

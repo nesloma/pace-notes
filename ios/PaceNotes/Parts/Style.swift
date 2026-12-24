@@ -17,6 +17,9 @@ extension Color {
 
     // The same day and night.
     static let coal = Color(0x121412)
+    /// Junctions, green like the signs over a main road. No grade is green.
+    static let guide = Color(uiColor: .guide)
+    static let guideNight = Color(0x5FCF92)
     static let signal = Color(0xFFD500)
     static let danger = Color(0xE02B20)
     static let driveLine = Color(0x4B524B)
@@ -34,13 +37,40 @@ extension UIColor {
             blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 
+    static let guide = UIColor(0x0A623D)
+
     static func grade(_ grade: Int) -> UIColor {
-        UIColor([0xFF5247, 0xFF8F3A, 0xFFCE3D, 0xECF3BD, 0x93D7F2, 0x5F9FF2][grade - 1])
+        UIColor([0xFF6257, 0xFF8F3A, 0xFFCE3D, 0xECF3BD, 0x93D7F2, 0x5F9FF2][grade - 1])
     }
 }
 
 extension Corner {
     var color: Color { .grade(tightGrade) }
+}
+
+/// How a corner or a turn is signed.
+struct SignLook {
+    let sign: Sign
+    let color: Color
+    /// On that colour, and on the dark at night, where a whole bright tile would dazzle.
+    let ink, nightInk: Color
+    let isFinish: Bool
+
+    init(_ corner: Corner) {
+        (sign, color, ink, nightInk, isFinish) = (Sign(corner), corner.color, .coal, corner.color, false)
+    }
+
+    init(_ turn: Turn, on path: PaceNotesCore.Path) {
+        (sign, color, ink, nightInk) = (Sign(turn, on: path), .guide, .white, .guideNight)
+        isFinish = turn.way == .finish
+    }
+
+    /// Nil for a crest, which has a mark of its own.
+    init?(_ note: any Note, on path: PaceNotesCore.Path) {
+        if let corner = note as? Corner { self.init(corner) } else if let turn = note as? Turn {
+            self.init(turn, on: path)
+        } else { return nil }
+    }
 }
 
 struct BigButton: ButtonStyle {
@@ -150,6 +180,13 @@ struct Halves<First: View, Second: View>: View {
 /// A thin line between things. It stays clear of the clock's column, as they do.
 struct Rule: View {
     var body: some View { Divider().overlay(Color.line, ignoresSafeAreaEdges: []) }
+}
+
+extension Note {
+    /// Its line in a list. A turn's names the road, which is not spoken.
+    func listLine(_ wording: Wording) -> String {
+        line(wording) + ((self as? Turn)?.road.map { ", \($0)" } ?? "")
+    }
 }
 
 /// "1 corner", "18 corners".

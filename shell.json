@@ -14,6 +14,7 @@
   "./src/core/reviews.js",
   "./src/core/sim.js",
   "./src/core/tracker.js",
+  "./src/core/turns.js",
   "./src/services/location.js",
   "./src/services/mapbox.js",
   "./src/services/recording.js",

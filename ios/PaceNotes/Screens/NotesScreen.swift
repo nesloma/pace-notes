@@ -1,7 +1,7 @@
 import PaceNotesCore
 import SwiftUI
 
-/// Every corner in order, to check and correct while parked.
+/// Every corner in order, to check and correct while parked, with the crests and turns between them.
 struct NotesScreen: View {
     private enum Filter: String, CaseIterable {
         case all = "All", tight = "Tight, 1–3", changed = "Changed"
@@ -64,7 +64,7 @@ struct NotesScreen: View {
     }
 
     private var title: String {
-        let corners = counted(model.corners.count, "corner")
+        let corners = counted(model.notes.filter { $0 is Corner }.count, "corner")
         let crests = model.plan.map { model.corrected($0.route).crests.count } ?? 0
         return crests > 0 ? "\(corners), \(counted(crests, "crest"))" : corners
     }
@@ -117,6 +117,8 @@ struct NotesScreen: View {
                             }
                             .accessibilityElement(children: .combine)
                             .accessibilityAddTraits(row.id == chosen ? .isSelected : [])
+                        } else {
+                            label(row) { words(row.note, nil) }.accessibilityElement(children: .combine)
                         }
                     }
                     .listRowBackground(row.id == chosen ? Color.fill : plain)
@@ -159,7 +161,7 @@ struct NotesScreen: View {
 
     private func label(_ row: Row, @ViewBuilder _ content: () -> some View) -> some View {
         let content = HStack(spacing: 12) {
-            NoteSign(note: row.note, size: 60)
+            if let path = model.plan?.route.path { NoteSign(note: row.note, path: path, size: 60) }
             content()
         }
         let place = Text(row.place).foregroundStyle(Color.soft)
@@ -184,6 +186,7 @@ struct NotesScreen: View {
     private func words(_ note: any Note, _ state: String?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(note.line(model.preferences.wording)).font(.title3.weight(.semibold)).strikethrough(note.muted)
+            if let road = (note as? Turn)?.road { Text(road).font(.subheadline).foregroundStyle(Color.soft) }
             if let state { Text(state).font(.subheadline).foregroundStyle(Color.soft) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

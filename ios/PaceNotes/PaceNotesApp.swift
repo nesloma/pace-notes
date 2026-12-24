@@ -2,11 +2,11 @@ import SwiftUI
 
 @main
 struct PaceNotesApp: App {
-    @State private var model = AppModel()
+    private let model = AppModel.shared
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            screen
                 .environment(model)
                 .tint(.ink)
                 .measuringRoom()
@@ -17,6 +17,15 @@ struct PaceNotesApp: App {
                 }
                 #endif
         }
+    }
+
+    @ViewBuilder
+    private var screen: some View {
+        #if DEBUG
+        if model.previewsCar { CarPreview() } else { RootView() }
+        #else
+        RootView()
+        #endif
     }
 }
 

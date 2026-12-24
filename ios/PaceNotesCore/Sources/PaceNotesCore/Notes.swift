@@ -13,8 +13,11 @@ private let speechStart = 0.3
 private let speechSyllable = 0.22
 private let speechComma = 0.15
 
-/// The note for one corner or crest. The brief form is only direction plus the tightest grade, or the shape.
+private let exits = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"]
+
+/// The note for one corner, crest or turn. The brief form is only direction plus the tightest grade, or the shape.
 public func noteFor(_ note: any Note, _ wording: Wording, brief: Bool = false) -> String {
+    if let turn = note as? Turn { return turnWords(turn, brief: brief) }
     guard let corner = note as? Corner else { return "crest" }
     let descriptive = wording == .descriptive
     func text(_ grade: Int) -> String { descriptive ? gradeWords[grade - 1] : String(grade) }
@@ -35,10 +38,31 @@ public func noteFor(_ note: any Note, _ wording: Wording, brief: Bool = false) -
     return corner.remark.map { "\(note), \($0)" } ?? note
 }
 
+/// What to do at a junction. Its other words are for the screen: names of roads take too long to say.
+private func turnWords(_ turn: Turn, brief: Bool = false) -> String {
+    let words = turn.roundabout.flatMap { $0 > 0 ? "\(exits[$0]) exit" : nil } ?? turn.way.words
+    return turn.roundabout == nil || brief ? words : "roundabout, \(words)"
+}
+
+private extension Way {
+    var words: String {
+        switch self {
+        case .left, .right, .sharpLeft, .sharpRight: "turn \(rawValue)"
+        case .straight: "straight on"
+        case .back: "turn around"
+        case .exit: "take the exit"
+        default: rawValue
+        }
+    }
+}
+
+/// Early word of a turn, for finding the right lane or the right road.
+func warningFor(_ turn: Turn, _ metres: Double) -> String { "in \(roundMetres(metres)), \(turnWords(turn))" }
+
 /// Whether a crest is in the corner. One that hides it comes before it (see joinCrests).
 public func hasCrest(_ corner: any Note) -> Bool { (corner.crest ?? -.infinity) >= corner.entry }
 
-/// Several corners and crests in one breath, in the order of the road, linked by the road between them.
+/// Several notes in one breath, in the order of the road, linked by the road between them.
 public func phraseFor(_ corners: [any Note], _ wording: Wording, brief: Bool = false) -> String {
     var text = ""
     for (i, corner) in corners.enumerated() {

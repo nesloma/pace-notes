@@ -59,6 +59,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         onDenied = nil
     }
 
+    /// Whether the phone still has to ask the person if the app may know where it is.
+    var isUndecided: Bool { manager.authorizationStatus == .notDetermined }
+
     private func askPermission() async throws {
         if manager.authorizationStatus == .notDetermined {
             await withCheckedContinuation { waiter in

@@ -11,6 +11,16 @@ const GRADES = [1, 2, 3, 4, 5, 6];
 const DISTANCES = [50, 60, 70, 80, 90, ...Array.from({ length: 19 }, (_, i) => 100 + 50 * i)];
 const SINGLE = ["crest", "bump", "narrow", "don’t cut", "junction"]; // these are also the editor's remarks
 const FOLLOWED = "into right three";
+const TURNS = [
+  ...["turn", "turn sharp", "bear", "keep", "exit"].flatMap((turn) => [`${turn} left`, `${turn} right`]),
+  "take the exit", "straight on", "turn around",
+  ...["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"].map((number) => `${number} exit`),
+];
+/** What may follow "into" or "and", up to its first word. */
+const LINKED = [
+  "left four", "right four", "crest", "turn left", "bear left", "keep left", "exit left", "take the exit", "straight on",
+  "roundabout", "finish",
+];
 
 // Spelled for the ear: he swallows half of a plain "hairpin", and an "and" of a tenth of a second is easily missed.
 // The readings were checked with a transcriber, in whole phrases: do that again after a change here.
@@ -60,11 +70,12 @@ export function clips() {
     { key: `${key}+`, text: `${sentence(words)} ${FOLLOWED}.`, until: `=${FOLLOWED}`, runsOn: true });
   const ruler = (words) => ({ key: `=${words}`, text: `${sentence(words)}.`, isRuler: true });
   const links = ["into", "and"].flatMap((link) =>
-    ["left four", "right four", "crest"].map((next) => [`${link} ${next.split(" ")[0]}`, `${link} ${next}`, next]));
+    LINKED.map((next) => [`${link} ${next.split(" ")[0]}`, `${link} ${next}`, next]));
   const all = [
-    ...[FOLLOWED, ...SINGLE, "over crest", "left four", "right four", "right three"].map(ruler),
+    ...[FOLLOWED, ...SINGLE, ...LINKED.filter((words) => words !== "crest"), "bear right", "over crest", "right three"].map(ruler),
     ...links.map(([, words]) => ruler(words)),
     closing("notes ready", "notes ready"),
+    closing("new route", "new route"),
     // Alone he says "crest-uh" and "bum".
     ...SINGLE.map((words) => ({ key: words, text: `Left four. ${sentence(words)}.`, from: `=${words}` })),
     { ...running("crest", "left three over crest"), from: "=crest" },
@@ -72,6 +83,14 @@ export function clips() {
     { ...running("over crest", "left three over crest"), from: "=over crest" },
     ...DISTANCES.map((metres) => (
       { ...closing(String(metres), `${spoken(metres)}, right three`), until: "=right three" })),
+    // Early word of a turn: "in 300, turn left".
+    ...DISTANCES.filter((metres) => metres >= 100).map((metres) => (
+      { ...closing(`in ${metres}`, `in ${spoken(metres)}, right three`), until: "=right three" })),
+    closing("roundabout", "roundabout"),
+    // Alone he says "finergy", and swallows the b of "bear".
+    ...["finish", "bear left", "bear right"].map((words) => (
+      { key: words, text: `In two hundred, ${sentence(words).toLowerCase()}.`, from: `=${words}` })),
+    ...TURNS.flatMap((words) => [...(words.startsWith("bear") ? [] : [closing(words, words)]), running(words, words)]),
     ...["numeric", "descriptive"].flatMap(notes).flatMap(([key, words]) =>
       isRare(key) ? [closing(key, words)] : [closing(key, words), running(key, words)]),
     ...links.map(([key, words, next]) => (

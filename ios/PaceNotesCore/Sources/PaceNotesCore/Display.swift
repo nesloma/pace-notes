@@ -19,7 +19,7 @@ public func milesText(_ metres: Double) -> String {
     return String(format: miles < 99.95 ? "%.1f mi" : "%.0f mi", miles)
 }
 
-/// The road leading to a corner or crest from the one before it.
+/// The road leading to a corner, crest or turn from the one before it.
 public func linkText(from previous: (any Note)?, to corner: any Note) -> String {
     let gap = corner.entry - (previous?.exit ?? 0)
     return previous != nil && gap <= into ? "into" : roadText(gap)
@@ -44,6 +44,35 @@ extension Note {
         let note = noteFor(self, wording)
         return note.prefix(1).uppercased() + note.dropFirst()
     }
+}
+
+extension Turn {
+    /// What the big sign says beside its arrow.
+    public var mark: String {
+        if let roundabout, roundabout > 0 { return "\(ordinal(roundabout)) exit" }
+        switch way {
+        case .straight: return "Straight on"
+        case .back: return "Turn around"
+        default: return way.rawValue.prefix(1).uppercased() + way.rawValue.dropFirst()
+        }
+    }
+
+    /// The same in one word, for a small sign, whose arrow says the rest.
+    public var shortMark: String {
+        if let roundabout, roundabout > 0 { return ordinal(roundabout) }
+        switch way {
+        case .straight: return "Ahead"
+        case .back: return "Back"
+        default: return mark.split(separator: " ").last.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? mark
+        }
+    }
+
+    /// What the big sign leaves out: that it is a roundabout, and the road to take.
+    public var rest: String {
+        [roundabout == nil ? nil : "Roundabout", road].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private func ordinal(_ n: Int) -> String { "\(n)\(n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th")" }
 }
 
 extension Corner {

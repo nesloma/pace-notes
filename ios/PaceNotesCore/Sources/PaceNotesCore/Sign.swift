@@ -1,6 +1,6 @@
 import Foundation
 
-/// The drawing of a corner: arrive from the bottom at the ball, leave by the arrow.
+/// The drawing of a corner or a turn: arrive from the bottom at the ball, leave by the arrow.
 /// Everything is in a 100 x 100 box, y down.
 public struct Sign: Equatable, Sendable {
     public struct Spot: Equatable, Sendable {
@@ -13,6 +13,8 @@ public struct Sign: Equatable, Sendable {
     public private(set) var road: [Spot]
     public private(set) var ball: Spot
     public private(set) var arrow: [Spot]
+    /// The roads not taken at a junction, each a line. Draw them fainter, below the road.
+    public private(set) var others: [[Spot]] = []
 
     public init(_ corner: Corner) {
         let side = corner.dir == .left ? -1.0 : 1
@@ -36,10 +38,37 @@ public struct Sign: Equatable, Sendable {
         self.init(points)
     }
 
+    /// A junction, as on a road sign. A roundabout is drawn as the road really goes round it.
+    public init(_ turn: Turn, on path: Path) {
+        if turn.roundabout != nil {
+            self.init(on: path, from: turn.entry, to: turn.exit)
+            return
+        }
+        let side = turn.way.side == .left ? -1.0 : 1
+        func road(_ degrees: Double, _ length: Double = 42) -> Spot {
+            Spot(x: length * sin(rad(degrees)), y: -length * cos(rad(degrees)))
+        }
+        let (start, middle) = (Spot(x: 0, y: 42), Spot(x: 0, y: 0))
+        let (way, others): ([Spot], [Double]) = switch turn.way {
+        case .left, .right: ([road(side * 90)], [0, -side * 90])
+        case .sharpLeft, .sharpRight: ([road(side * 135)], [0])
+        case .bearLeft, .bearRight: ([road(side * 45)], [0])
+        case .keepLeft, .keepRight: ([road(side * 25)], [-side * 25])
+        case .exitLeft, .exitRight: ([road(side * 35)], [0])
+        case .back: ([Spot(x: 7, y: -16), Spot(x: 20, y: -16), Spot(x: 27, y: 0), Spot(x: 27, y: 34)], [])
+        case .straight, .exit, .finish: ([road(0)], [-90, 90])
+        }
+        self.init([start, middle] + way, others: others.map { [middle, road($0, 34)] })
+    }
+
     /// The real road through a corner, turned so that the way in points up.
     public init(_ corner: Corner, on path: Path) {
-        let up = path.place(at: corner.entry - 5).heading
-        let points = path.slice(from: max(0, corner.entry - 30), to: min(path.length, corner.exit + 30))
+        self.init(on: path, from: corner.entry, to: corner.exit)
+    }
+
+    private init(on path: Path, from entry: Double, to exit: Double) {
+        let up = path.place(at: entry - 5).heading
+        let points = path.slice(from: max(0, entry - 30), to: min(path.length, exit + 30))
         self.init(points.map { point in
             let metres = offset(points[0], point)
             let length = hypot(metres.x, metres.y)
@@ -48,13 +77,16 @@ public struct Sign: Equatable, Sendable {
         })
     }
 
-    private init(_ points: [Spot]) {
-        let (left, right) = (points.map(\.x).min()!, points.map(\.x).max()!)
-        let (top, bottom) = (points.map(\.y).min()!, points.map(\.y).max()!)
+    private init(_ points: [Spot], others: [[Spot]] = []) {
+        let all = points + others.joined()
+        let (left, right) = (all.map(\.x).min()!, all.map(\.x).max()!)
+        let (top, bottom) = (all.map(\.y).min()!, all.map(\.y).max()!)
         let scale = 66 / max(right - left, bottom - top, 1)
-        var fitted = points.map {
-            Spot(x: 50 + ($0.x - (left + right) / 2) * scale, y: 50 + ($0.y - (top + bottom) / 2) * scale)
+        func fit(_ spot: Spot) -> Spot {
+            Spot(x: 50 + (spot.x - (left + right) / 2) * scale, y: 50 + (spot.y - (top + bottom) / 2) * scale)
         }
+        var fitted = points.map(fit)
+        self.others = others.map { $0.map(fit) }
         let end = fitted[fitted.count - 1]
         let before = fitted.last { hypot($0.x - end.x, $0.y - end.y) > 6 } ?? fitted[0]
         let a = atan2(end.y - before.y, end.x - before.x)

@@ -16,13 +16,21 @@ public final class Drive {
     }
 
     public struct Upcoming: Identifiable, Equatable, Sendable {
-        public var corner: Corner
+        /// A corner or a turn.
+        public var note: any Note
         /// Metres to its entry; 0 while in it.
         public var distance: Double
         /// Metres to a crest before it or in it, if that is still ahead.
         public var crest: Double?
         public var called: Bool
-        public var id: String { corner.id }
+        public var id: String { note.id }
+        public var corner: Corner? { note as? Corner }
+        public var turn: Turn? { note as? Turn }
+
+        public static func == (a: Upcoming, b: Upcoming) -> Bool {
+            a.corner == b.corner && a.turn == b.turn && a.distance == b.distance && a.crest == b.crest
+                && a.called == b.called
+        }
     }
 
     public struct Stats: Equatable, Sendable {
@@ -47,7 +55,7 @@ public final class Drive {
     }
 
     private let route: Route
-    private let notes: [any Note] // the corners, and any crests between them, in road order
+    private let notes: [any Note] // the corners, and any crests and turns between them, in road order
     private var tracker: Tracker
     private var caller: Caller
     private var view = View()
@@ -61,9 +69,9 @@ public final class Drive {
         _ route: Route, wording: Wording = .numeric, seconds: @escaping (String) -> Double = speechSeconds
     ) {
         self.route = route
-        notes = joinCrests(route.corners, route.crests)
+        notes = route.notes
         tracker = Tracker(route.path)
-        caller = Caller(notes, wording, seconds: seconds)
+        caller = Caller(notes, wording, corners: route.corners, seconds: seconds)
     }
 
     /// Call about ten times a second, with `fix` only when a new one has arrived.
@@ -135,19 +143,19 @@ public final class Drive {
         return distance(point, route.path.points[0]) < atStart
     }
 
-    /// The next corners, each with the distance to a crest before or in it, if that is still ahead.
+    /// The next corners and turns, each with the distance to a crest before or in it, if that is still ahead.
     private func ahead() -> [Upcoming] {
         var next: [Upcoming] = []
         var crest: Double?
         for note in notes where note.exit > view.s && !note.muted {
-            guard let corner = note as? Corner else {
+            if note.kind == .crest {
                 crest = crest ?? note.entry - view.s
                 continue
             }
-            if hasCrest(corner), let top = corner.crest, top > view.s { crest = crest ?? top - view.s }
+            if hasCrest(note), let top = note.crest, top > view.s { crest = crest ?? top - view.s }
             next.append(Upcoming(
-                corner: corner, distance: max(0, corner.entry - view.s), crest: crest,
-                called: caller.status(corner.id) == .called))
+                note: note, distance: max(0, note.entry - view.s), crest: crest,
+                called: caller.status(note.id) == .called))
             crest = nil
             if next.count == shown { break }
         }

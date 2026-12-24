@@ -20,7 +20,7 @@ struct RoadProfile: View {
             draw(context, ground: ground, across)
             context.fill(Path(CGRect(x: 0, y: ground, width: size.width, height: Self.strip)), with: .color(.fill))
             // On a long route corners share a place. The tighter is drawn over the gentler.
-            for corner in route.corners.filter({ !$0.muted }).sorted(by: { $0.tightGrade > $1.tightGrade }) {
+            for corner in route.calledCorners.sorted(by: { $0.tightGrade > $1.tightGrade }) {
                 let (from, to) = (across(corner.entry), across(corner.exit))
                 context.fill(
                     Path(CGRect(x: from, y: ground, width: max(3, to - from), height: Self.strip)),

@@ -56,7 +56,7 @@ struct RouteScreen: View {
             VStack(spacing: 0) {
                 rows(plan, hasProfile)
                 Rule()
-                FirstNotes(notes: model.notes.filter { !$0.muted }.prefix(notes))
+                FirstNotes(notes: model.notes.filter { !$0.muted }.prefix(notes), path: plan.route.path)
             }
         }
         return VStack(spacing: 0) {
@@ -137,7 +137,7 @@ struct RouteScreen: View {
 
     private func facts(_ route: Route, _ search: String?) -> String {
         let route = model.corrected(route)
-        let corners = route.corners.filter { !$0.muted }
+        let corners = route.calledCorners
         let crests = route.crests.filter { !$0.muted }.count
         let facts = [
             milesText(route.path.length), durationText(route.duration), counted(corners.count, "corner"),
@@ -151,6 +151,7 @@ struct RouteScreen: View {
 /// What will be called first: which way to set off, and a check that the voice can be heard in the car.
 private struct FirstNotes: View {
     let notes: ArraySlice<any Note>
+    let path: PaceNotesCore.Path
 
     @Environment(AppModel.self) private var model
 
@@ -158,12 +159,12 @@ private struct FirstNotes: View {
         VStack(spacing: 0) {
             ForEach(Array(notes.enumerated()), id: \.element.id) { i, note in
                 HStack(spacing: 12) {
-                    NoteSign(note: note, size: 48)
+                    NoteSign(note: note, path: path, size: 48)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(i == 0 ? "First, in \(roadText(note.entry))" : gap(from: notes[i - 1], to: note))
                             .font(.subheadline)
                             .foregroundStyle(Color.soft)
-                        Text(note.line(model.preferences.wording)).font(.body.weight(.semibold))
+                        Text(note.listLine(model.preferences.wording)).font(.body.weight(.semibold)).lineLimit(2)
                     }
                     .accessibilityElement(children: .combine)
                     Spacer(minLength: 0)

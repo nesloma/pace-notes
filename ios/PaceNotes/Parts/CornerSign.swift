@@ -1,7 +1,7 @@
 import PaceNotesCore
 import SwiftUI
 
-/// A corner's arrow, in one colour. Give it a square frame.
+/// The arrow of a corner or a turn, in one colour. Give it a square frame.
 struct CornerSign: View {
     let sign: Sign
 
@@ -13,6 +13,13 @@ struct CornerSign: View {
             let scale = min(size.width, size.height) / 100
             context.scaleBy(x: scale, y: scale)
             let ink = GraphicsContext.Shading.foreground
+            var faint = context
+            faint.opacity = 0.35
+            for road in sign.others {
+                faint.stroke(
+                    SwiftUI.Path { $0.addLines(road.map(\.point)) }, with: ink,
+                    style: StrokeStyle(lineWidth: Sign.roadWidth))
+            }
             context.stroke(
                 SwiftUI.Path { $0.addLines(sign.road.map(\.point)) }, with: ink,
                 style: StrokeStyle(lineWidth: Sign.roadWidth, lineJoin: .round))
@@ -34,15 +41,41 @@ private extension Sign.Spot {
     var point: CGPoint { CGPoint(x: x, y: y) }
 }
 
-/// A note's sign in a list: the corner on its colour, or a crest's mark. A crest has no grade, so no colour.
+/// A corner's or a turn's sign in its colours. The finish is a flag. Give it a square frame.
+struct SignTile: View {
+    let look: SignLook
+    var isNight = false
+
+    var body: some View {
+        Group {
+            if look.isFinish {
+                GeometryReader { box in
+                    Image(systemName: "flag.checkered")
+                        .resizable().scaledToFit().fontWeight(.bold)
+                        .padding(0.2 * box.size.width)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .accessibilityHidden(true)
+            } else {
+                CornerSign(look.sign)
+            }
+        }
+        .foregroundStyle(isNight ? look.nightInk : look.ink)
+        .background(isNight ? Color.coal : look.color, ignoresSafeAreaEdges: [])
+    }
+}
+
+/// A note's sign in a list: the corner on its colour, a turn, or a crest's mark. A crest has no grade, so no colour.
 struct NoteSign: View {
     let note: any Note
+    /// The route's, for the shape of a roundabout.
+    let path: PaceNotesCore.Path
     let size: CGFloat
 
     var body: some View {
         Group {
-            if let corner = note as? Corner {
-                CornerSign(corner).foregroundStyle(Color.coal).background(corner.color, ignoresSafeAreaEdges: [])
+            if let look = SignLook(note, on: path) {
+                SignTile(look: look)
             } else {
                 CrestMark().padding(size / 10).accessibilityHidden(true)
             }

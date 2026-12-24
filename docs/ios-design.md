@@ -26,18 +26,22 @@ and night.
 | `fill` | #E3E3E8 | #2C2C2E | Secondary buttons, fields, chips, the chosen row, "The road", the hill from the side |
 | `coal` | #121412 | same | The drive screen; ink on yellow and on grades |
 | `signal` | #FFD500 | same | The one main button of a screen; "Off route" |
+| `guide` | #0A623D | same | Turns and the finish, with white on it |
+| `guideNight` | #5FCF92 | same | The same on `coal` |
 | `danger` | #E02B20 | same | The stop square, "End drive", "Wrong way" |
 | `driveLine`, `driveButton` | #4B524B, #2A2F2A | same | Lines and buttons while driving |
 | `driveSoft`, `driveTrack` | #A9B0A9, #363C36 | same | "mph"; the empty part of the countdown |
 
 | Grade | 1 | 2 | 3 | 4 | 5 | 6 |
 | --- | --- | --- | --- | --- | --- | --- |
-| | #FF5247 | #FF8F3A | #FFCE3D | #ECF3BD | #93D7F2 | #5F9FF2 |
+| | #FF6257 | #FF8F3A | #FFCE3D | #ECF3BD | #93D7F2 | #5F9FF2 |
 
 - A corner has the colour of its `tightGrade`, not of its `grade`. Colour never appears without a
   number, word or arrow that says the same. The strip of corners under the road from the side has
   the key to its colours below it.
 - A crest has no grade, so it has no colour: `ink`, or white on a dark tile.
+- Turns are green, like road signs, and never a grade's colour. Every grade colour and `guide` has a
+  contrast of at least 7:1 with what is on it, or CarPlay would not use it.
 - Grade colours are never text on a light background. Switches are the system's green.
 
 ## 2. Type and room
@@ -129,6 +133,12 @@ Check values for right-hand corners (box units, ±0.1). Left is the mirror image
 
 **The real road** (editor, "The road") is drawn the same way, from the path 30 m before the corner
 to 30 m after it, turned so that the car arrives from below.
+
+**A turn's sign** is drawn like a corner's, by the angle of the turn, with the roads not taken as faint
+stubs. On a roundabout the arrow goes round the ring. The finish is a chequered flag.
+
+**A turn in words.** `mark` is what the big sign says: "Left", "Keep right", "2nd exit"; `shortMark` one
+word of it for a small sign. The road's name stands beside it and is not spoken.
 
 **A crest's sign** is `CrestMark`: the road going over a hump. It stands beside the word
 "crest" where there is room for one; otherwise beside a corner's number, on a map tile, or over the
@@ -268,7 +278,7 @@ works out every size from the window alone.
 
 **The board,** from the top:
 
-1. The next corner: its arrow and `mark` in `coal`, on its colour. The colour does not run behind
+1. The next corner or turn: its arrow and `mark` in `coal`, on its colour, a turn's in white on `guide`. The colour does not run behind
    the clock.
 2. The distance to it, as large as fits; "Now" below 5 m. Beside it the rest of the note, and "over
    crest" or "after crest" with the crest's sign until that is passed.
@@ -276,7 +286,8 @@ works out every size from the window alone.
 4. The corners after it, two or three side by side: the road between, the sign, the number. Where
    there is room they are a list, each with the rest of its note. These distances do not count down.
 
-After the last corner: "No more corners" and the distance to the finish.
+After the last corner and turn: the finish, and the distance to it. Without directions for the route, "No more
+corners" stands in its place.
 
 **At night** (the system's appearance, asked of the screen in use) colour and ink change places:
 signs are in the grade's colour on `coal`, without frames, and the map is dimmed further.
@@ -293,12 +304,29 @@ voice, so that a double tap changes nothing. Notes go on meanwhile.
 | `locating`, before setting off | `coal` | Set off | Follow the line on the map. Notes start as you join it. |
 | `locating` | `coal` | Finding your place | Notes start once it’s clear where you are on the route. |
 | `weakGPS` | `coal` | Weak GPS | Notes are paused until the signal improves. |
-| `off` | `signal` | Off route | Notes are paused. Rejoin the line on the map. |
-| `wrongWay` | `danger` | Wrong way | Notes are paused. You’re going back along the route. |
+| `off` | `signal` | Off route | Notes start again once you’re back on the line on the map. |
+| `wrongWay` | `danger` | Wrong way | Notes are paused. The route goes the other way. |
+| either, while looking for a road back | `signal` | Finding a way | Looking for a way back to your route. |
 | `finished` | `coal` | Finish | End of the route. |
 
 Until the car has set off, the first corner is shown below the message. VoiceOver reads the message
 when it changes.
+
+When there is a road back, "new route" is said and the notes go on along it.
+
+### In the car
+
+On CarPlay, the map is the app's and all else is Apple's, so it looks like the car's other apps.
+
+- **Before a drive:** the map where the car is, "Find a loop" (a list of the three lengths) and "Search". Waiting
+  and what went wrong are alerts with the planning sheet's words. A plan shows Apple's card with the routes to
+  choose from, each with its miles, time and corners, and "Start". The demo is started on the phone.
+- **Driving:** the map as on the phone, by the car's own day or night. The next two notes are cards: the sign, on its
+  colour, and its line; a turn's with the road's name. Pauses have the titles above. "End" asks first;
+  "Mute" is "Speak the notes".
+- **Over another app** only turns are shown. Corners come too often, and are spoken.
+- **At the end:** "Finish. 18 corners called.", or "Drive ended." The rest is on the phone.
+- No speed, and nothing else that Apple does not allow on the map.
 
 ## 8. Voice
 
@@ -317,6 +345,7 @@ when it changes.
 In a debug build, `-show` opens a screen on the demo road, with invented crests: `home`, `words`,
 `failed`, `route`, `route-offline`, `notes`, `edit`, `settings`, `finish`, `drive`, `drive-ready`,
 or `drive-1560`, held still at that many metres. To that last one can be added `-waiting`, `-lost`,
-`-weak`, `-off`, `-wrong`, `-finish` or `-wide`. `-as 393x852` draws the app at another phone's
+`-weak`, `-off`, `-wrong`, `-finish` or `-wide`. `car`, `car-home`, `car-route` and `car-1560` sketch the car's
+screen: the map is real, the cards are not Apple's but show what Apple was given. `-as 393x852` draws the app at another phone's
 size, on an open Duo. Look at each screen closed, open, turned, bent, by day, at night and at the
 largest text size.

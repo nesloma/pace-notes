@@ -15,7 +15,7 @@ public struct Change: Codable, Equatable, Sendable {
     }
 }
 
-/// What can be called: a corner or a crest.
+/// What can be called: a corner, a crest or a turn.
 public protocol Note: Placed, Sendable {
     /// Unique within one route only.
     var id: String { get }
@@ -76,6 +76,55 @@ public struct Crest: Note, Codable, Equatable, Identifiable {
     }
 }
 
+/// Which way to go at a junction.
+public enum Way: String, Codable, Sendable, CaseIterable {
+    case left, right, straight, back, exit, finish
+    case sharpLeft = "sharp left", sharpRight = "sharp right"
+    case bearLeft = "bear left", bearRight = "bear right"
+    case keepLeft = "keep left", keepRight = "keep right"
+    case exitLeft = "exit left", exitRight = "exit right"
+
+    public var side: Direction? {
+        rawValue.hasSuffix("left") ? .left : rawValue.hasSuffix("right") ? .right : nil
+    }
+}
+
+/// A junction where the driver is told the way. The last one is the finish.
+public struct Turn: Note, Codable, Equatable, Identifiable {
+    public var id: String
+    public var way: Way
+    /// The exit to take from a roundabout, 0 if it is not numbered. Nil at any other junction.
+    public var roundabout: Int?
+    /// The road it leads onto, if it has a name.
+    public var road: String?
+    /// Metres along the path.
+    public var entry: Double
+    public var exit: Double
+    /// Its entry, and the direction of travel there.
+    public var at: Point
+    public var heading: Double
+    /// Ids of the corners that are the junction itself, so that the turn is called in their place.
+    public var corners: [String]
+    public var muted = false
+    /// Set by joinTurns.
+    public var crest: Double?
+
+    public init(
+        id: String, way: Way, roundabout: Int? = nil, road: String? = nil, entry: Double, exit: Double, at: Point,
+        heading: Double, corners: [String] = []
+    ) {
+        self.id = id
+        self.way = way
+        self.roundabout = roundabout
+        self.road = road
+        self.entry = entry
+        self.exit = exit
+        self.at = at
+        self.heading = heading
+        self.corners = corners
+    }
+}
+
 public struct Route: Sendable {
     public enum Kind: String, Codable, Sendable { case destination, loop, demo }
     public var name: String
@@ -84,18 +133,31 @@ public struct Route: Sendable {
     public var corners: [Corner]
     /// Empty if the heights of the road are not known.
     public var crests: [Crest]
+    /// Empty if there are no directions for the route.
+    public var turns: [Turn]
     /// Seconds, when known.
     public var duration: Double?
 
     public init(
-        name: String, kind: Kind, path: Path, corners: [Corner], crests: [Crest] = [], duration: Double? = nil
+        name: String, kind: Kind, path: Path, corners: [Corner], crests: [Crest] = [], turns: [Turn] = [],
+        duration: Double? = nil
     ) {
         self.name = name
         self.kind = kind
         self.path = path
         self.corners = corners
         self.crests = crests
+        self.turns = turns
         self.duration = duration
+    }
+
+    /// All there is to call or list, in the order of the road.
+    public var notes: [any Note] { joinTurns(joinCrests(corners, crests), turns) }
+
+    /// The corners that are called as such: not those that are a junction, whose turn is called instead.
+    public var calledCorners: [Corner] {
+        let taken = Set(turns.flatMap(\.corners))
+        return corners.filter { !$0.muted && !taken.contains($0.id) }
     }
 }
 

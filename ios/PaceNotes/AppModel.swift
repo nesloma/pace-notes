@@ -6,6 +6,9 @@ import UIKit
 /// The app's state, and everything a person can do to it.
 @MainActor @Observable
 final class AppModel {
+    /// One for the phone's screen and the car's.
+    static let shared = AppModel()
+
     enum Screen: Hashable { case route, notes, settings }
 
     enum Planning: Equatable {
@@ -23,7 +26,10 @@ final class AppModel {
     }
 
     struct Summary {
+        /// As it was planned.
         var route: Route
+        /// Corners there were to call, also on roads taken to get back to the route.
+        var corners: Int
         var finished: Bool
         var stats: Drive.Stats
         var recording: Recording?
@@ -38,6 +44,9 @@ final class AppModel {
     // Driving
     private(set) var driving: Route?
     private(set) var view = Drive.View()
+    /// Whether the car has been on the route yet.
+    private(set) var hasSetOff = false
+    private(set) var isRerouting = false
     private(set) var accuracy = 0.0
     private(set) var summary: Summary?
 
@@ -61,14 +70,24 @@ final class AppModel {
     private var ticker: Timer?
     private var newFix: Fix?
     private var recording: Recording?
+    /// The way back to the route is looked for once the car has been off it for a while.
+    private static let patience = (off: 6.0, wrongWay: 12.0, again: 20.0) // seconds
+    private var strayed: Double? // since when
+    private var lastReroute = -Double.infinity
+    private var rerouteTask: Task<Void, Never>?
+    /// The route as the map gives it, and what was driven and called of those before it.
+    private var planned: Route?
+    private var before = (stats: Drive.Stats(), corners: 0)
 
-    init() {
+    private init() {
         preferences = store.preferences
         reviews = store.reviews
         voice.isEnabled = preferences.sound
     }
 
     // MARK: Planning
+
+    var isAskingForLocation: Bool { planning != nil && location.isUndecided }
 
     func go(to text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -93,6 +112,9 @@ final class AppModel {
         planning = nil
     }
 
+    /// Leaves the chosen route for the first screen.
+    func closePlan() { path = [] }
+
     func select(_ option: Plan.Option) {
         plan?.selected = option.id
         lookForCrests()
@@ -106,6 +128,7 @@ final class AppModel {
 
     private func makePlan(_ kind: Planning, _ make: @escaping (Point) async throws -> Plan) {
         task?.cancel()
+        if summary != nil { closeSummary() } // the car's screen does not wait for the phone's
         again = { [weak self] in self?.makePlan(kind, make) }
         planning = kind
         task = Task {
@@ -124,11 +147,11 @@ final class AppModel {
 
     // MARK: Notes
 
-    /// The planned route's corners and crests in the order of the road, with corrections.
-    var notes: [any Note] {
-        guard let route = plan.map({ corrected($0.route) }) else { return [] }
-        return joinCrests(route.corners, route.crests)
-    }
+    /// The planned route's corners, crests and turns in the order of the road, with corrections.
+    var notes: [any Note] { plan.map { corrected($0.route).notes } ?? [] }
+
+    /// The route being looked at before starting, with corrections.
+    var chosen: Route? { path.first == .route ? plan.map { corrected($0.route) } : nil }
 
     /// Its corners alone. Each knows the crest that is in it.
     var corners: [Corner] { plan.map { corrected($0.route).corners } ?? [] }
@@ -207,7 +230,7 @@ final class AppModel {
 
     func startDrive() {
         guard let plan else { return }
-        begin(corrected(plan.route))
+        begin(plan.route)
         task = Task {
             do {
                 try await location.start(
@@ -228,7 +251,7 @@ final class AppModel {
 
     private func startDemo(on route: Route) {
         begin(route)
-        var car = SimCar(route)
+        var car = SimCar(driving ?? route)
         let started = now()
         var driven = 0.0
         var nextFix = 0.0
@@ -249,8 +272,14 @@ final class AppModel {
     func stopDrive() {
         guard let driving else { return }
         let worthSaving = driving.kind != .demo && (recording?.fixes.count ?? 0) > 1
+        var stats = view.stats
+        stats.distance += before.stats.distance
+        stats.time += before.stats.time
+        stats.topSpeed = max(stats.topSpeed, before.stats.topSpeed)
+        stats.called += before.stats.called
         summary = Summary(
-            route: driving, finished: view.status == .finished, stats: view.stats,
+            route: plan.map { corrected($0.route) }.flatMap { $0.kind == driving.kind ? $0 : nil } ?? driving,
+            corners: before.corners + driving.calledCorners.count, finished: view.status == .finished, stats: stats,
             recording: worthSaving ? recording : nil)
         endDrive()
     }
@@ -270,18 +299,34 @@ final class AppModel {
 
     private func begin(_ route: Route) {
         cancelPlanning()
+        summary = nil
         view = Drive.View()
-        drive = Drive(route, wording: preferences.wording, seconds: voice.seconds)
-        recording = Recording(route, preferences.wording)
-        driving = route
+        hasSetOff = false
+        before = (Drive.Stats(), 0)
+        lastReroute = -.infinity
+        let called = follow(route)
+        recording = Recording(called, preferences.wording)
         voice.start()
         UIApplication.shared.isIdleTimerDisabled = true
         startTicker {}
     }
 
+    /// Calls the notes of `route` from now on. Returns it with corrections.
+    @discardableResult
+    private func follow(_ route: Route) -> Route {
+        planned = route
+        let corrected = corrected(route)
+        drive = Drive(corrected, wording: preferences.wording, seconds: voice.seconds)
+        driving = corrected
+        strayed = nil
+        return corrected
+    }
+
     private func endDrive() {
         ticker?.invalidate()
         ticker = nil
+        stopRerouting()
+        planned = nil
         location.stop()
         voice.stop()
         drive = nil
@@ -319,12 +364,61 @@ final class AppModel {
             voice.say(say.text)
             recording?.said(say.text, time: time, s: view.s)
         }
-        if view.status == .finished && !voice.isBusy { stopDrive() }
+        if view.s > 0 { hasSetOff = true }
+        if view.status == .finished && !voice.isBusy { return stopDrive() }
+        watch(time)
+    }
+
+    // MARK: Off the route
+
+    /// Looks for a way back when the car has left the route and stays off it.
+    private func watch(_ time: Double) {
+        guard hasSetOff || view.stats.distance > 200, driving?.kind != .demo else { return }
+        let patience: Double
+        switch view.status {
+        case .off: patience = Self.patience.off
+        case .wrongWay: patience = Self.patience.wrongWay
+        case .on, .finished:
+            strayed = nil
+            return stopRerouting()
+        case .waiting, .locating, .weakGPS: return // not known to be anywhere
+        }
+        strayed = strayed ?? time
+        guard !isRerouting, time - strayed! >= patience, time - lastReroute >= Self.patience.again,
+              let here = view.point, let route = planned else { return }
+        lastReroute = time
+        isRerouting = true
+        rerouteTask = Task { [planner, s = view.s] in
+            let found = try? await planner.rejoin(route, after: s, from: here)
+            if Task.isCancelled { return }
+            isRerouting = false
+            // With no signal, or no road, the old route stays and it tries again in a while.
+            if let found { change(to: found) }
+        }
+    }
+
+    private func stopRerouting() {
+        rerouteTask?.cancel()
+        rerouteTask = nil
+        isRerouting = false
+    }
+
+    private func change(to route: Route) {
+        let driven = driving?.calledCorners.filter { $0.exit <= view.s }.count ?? 0
+        before.corners += driven
+        before.stats.distance += view.stats.distance
+        before.stats.time += view.stats.time
+        before.stats.topSpeed = max(before.stats.topSpeed, view.stats.topSpeed)
+        before.stats.called += view.stats.called
+        view = Drive.View()
+        recording?.changed(to: follow(route), time: now())
+        voice.say("new route")
     }
 
     #if DEBUG
     private(set) var showsEditor = false
     private(set) var showsWords = false
+    private(set) var previewsCar = false
 
     /// Opens a screen with the demo road, for screenshots: `-show route`, or `route-offline` before its crests are
     /// found. The voice keeps quiet, but for the buttons that try it.
@@ -335,9 +429,10 @@ final class AppModel {
         let heights = heightPoints(path).indices.map { i in
             hills.reduce(500) { $0 + $1.1 * exp(-pow((Double(i) * 10 - $1.0) / $1.2, 2)) }
         }
+        let corners = findCorners(path)
         var route = Route(
-            name: "Summit Lodge", kind: .destination, path: path, corners: findCorners(path),
-            crests: findCrests(path, heights), duration: 280)
+            name: "Summit Lodge", kind: .destination, path: path, corners: corners,
+            crests: findCrests(path, heights), turns: showTurns(path, corners), duration: 280)
         plan = Plan(
             title: route.name, kind: route.kind,
             options: [
@@ -361,26 +456,48 @@ final class AppModel {
             showsEditor = true
             self.path = [.route, .notes]
         case "failed": planning = .failed(.noLoop)
-        case "drive":
+        case "car" where words.contains("route"):
+            previewsCar = true
+            self.path = [.route]
+        case "car" where words.contains("home"): previewsCar = true
+        case "drive", "car":
+            previewsCar = words.first == "car"
             route.kind = .demo
-            route = corrected(route)
             if words.contains("wide") {
                 let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
                 scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
             }
-            if words.allSatisfy({ ["drive", "wide"].contains($0) }) { startDemo(on: route) } else { hold(route, words) }
+            if words.allSatisfy({ ["drive", "car", "wide"].contains($0) }) { startDemo(on: route) } else { hold(route, words) }
         case "finish":
             var stats = Drive.Stats()
-            (stats.distance, stats.time, stats.called) = (3770, 274, 18)
-            summary = Summary(route: corrected(route), finished: true, stats: stats, recording: Recording(route, .numeric))
+            (stats.distance, stats.time, stats.called) = (3770, 274, corrected(route).calledCorners.count)
+            summary = Summary(
+                route: corrected(route), corners: stats.called, finished: true, stats: stats, recording: Recording(route, .numeric))
         default: break
         }
+    }
+
+    /// Junctions on the demo road, which has none: its square is one, and there are some on the straights.
+    private func showTurns(_ path: PaceNotesCore.Path, _ corners: [Corner]) -> [Turn] {
+        func turn(_ way: Way, _ round: Int? = nil, _ road: String?, _ entry: Double, _ exit: Double, _ own: [String] = []) -> Turn {
+            let place = path.place(at: entry)
+            return Turn(
+                id: "turn\(Int(entry))", way: way, roundabout: round, road: road, entry: entry, exit: exit,
+                at: place.point, heading: place.heading, corners: own)
+        }
+        let square = corners.first { $0.shape == .square }
+        return [
+            square.map { turn($0.dir == .left ? .left : .right, nil, "Old Summit Rd", $0.entry, $0.exit, [$0.id]) },
+            turn(.keepRight, nil, "Elk Mountain Scenic Hwy", 60, 60),
+            turn(.finish, nil, nil, path.length, path.length),
+        ].compactMap { $0 }.sorted { $0.entry < $1.entry }
     }
 
     /// The demo held still, to look at: `drive-1560` that many metres along, `drive-ready` before it sets off,
     /// `drive-1560-off` with its notes paused.
     private func hold(_ route: Route, _ words: [Substring]) {
         begin(route)
+        let route = driving ?? route
         ticker?.invalidate()
         let place = words.lazy.compactMap { Double($0) }.first ?? 0
         var car = SimCar(route)

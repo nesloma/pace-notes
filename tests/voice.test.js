@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { clips, split } from "../scripts/voice/clips.js";
-import { WORDINGS, phraseFor } from "../src/core/notes.js";
+import { WORDINGS, noteFor, phraseFor, warningFor } from "../src/core/notes.js";
 
 const resources = new URL("../ios/PaceNotes/Resources/", import.meta.url);
 const list = JSON.parse(readFileSync(new URL("George.json", resources)));
@@ -23,6 +23,14 @@ const CORNERS = ["L", "R"].flatMap((dir) => [false, true].flatMap((long) => SHAP
   [null, 0].map((crest) => ({ dir, long, entry: 0, exit: 0, crest, ...shape })))));
 const CREST = { kind: "crest", entry: 0, exit: 0 };
 
+const SIDES = ["", "sharp ", "bear ", "keep ", "exit "].flatMap((way) => [`${way}left`, `${way}right`]);
+/** Every turn there can be. */
+const TURNS = [
+  ...[...SIDES, "exit", "straight", "back", "finish"].map((way) => ({ way, roundabout: null })),
+  ...[...SIDES, "straight", "back"].map((way) => ({ way, roundabout: 0 })),
+  ...Array.from({ length: 8 }, (_, i) => ({ way: "left", roundabout: i + 1 })),
+].map((turn) => ({ kind: "turn", entry: 0, exit: 0, crest: null, ...turn }));
+
 const after = (gap, note) => ({ ...note, entry: gap, exit: gap, crest: note.crest === 0 ? gap : null });
 const assertCovered = (text) => assert.ok(split(text, list), `George cannot say "${text}"`);
 
@@ -39,6 +47,19 @@ test("George can say every note, whatever comes before and after it", () => {
           }
           assertCovered(phraseFor([CREST, after(gap, { ...corner, remark })], wording));
         }
+      }
+    }
+  }
+});
+
+test("George can say every turn, early and in a phrase", () => {
+  for (const turn of TURNS) {
+    assertCovered(noteFor(turn, "numeric", { brief: true }));
+    for (let metres = 100; metres <= LONGEST_GAP; metres += 50) assertCovered(warningFor(turn, metres));
+    for (const gap of [10, 40, 80, 300]) {
+      for (const other of [CORNERS[0], CORNERS.at(-1), CREST, ...TURNS]) {
+        assertCovered(phraseFor([turn, after(gap, other)], "numeric"));
+        assertCovered(phraseFor([other, after(gap, turn)], "descriptive"));
       }
     }
   }
@@ -75,5 +96,5 @@ test("the recordings are those on the list, whole and small", () => {
     const words = /^(into|and) /.test(key) ? 1 : key.split(" ").length;
     assert.ok(seconds / words > 0.15 && seconds / words < 1.2, `${key} lasts ${seconds} s`);
   }
-  assert.ok(readFileSync(new URL("George.m4a", resources)).length < 4e6);
+  assert.ok(readFileSync(new URL("George.m4a", resources)).length < 4.5e6);
 });

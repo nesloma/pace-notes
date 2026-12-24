@@ -11,6 +11,7 @@ struct Plan {
         var heights: [Double?] = []
     }
 
+    let id = UUID()
     var title: String
     var kind: Route.Kind
     var options: [Option]
@@ -128,7 +129,24 @@ struct Planner {
         return Road(
             points: joinLegs(legs.map(\.points)),
             length: legs.map(\.length).reduce(0, +),
-            duration: legs.map(\.duration).reduce(0, +))
+            duration: legs.map(\.duration).reduce(0, +),
+            directions: legs.flatMap(\.directions))
+    }
+
+    /// A way back to a route that was left at `s`, and then the rest of it. If there is none, straight to where it ends.
+    func rejoin(_ route: Route, after s: Double, from here: Point) async throws -> Route {
+        let end = route.path.length
+        let place = rejoinPlace(route.path, from: here, after: s)
+        for at in place < end ? [place, end] : [end] {
+            guard let road = try await roads.routes(from: here, to: route.path.place(at: at).point).first else { continue }
+            let joined = await Task.detached(priority: .userInitiated) {
+                PaceNotesCore.rejoin(route, at: at, by: road.directions.flatMap { $0 }, road.points)
+            }.value
+            guard var joined else { continue }
+            joined.duration = route.duration.map { road.duration + $0 * (end - at) / end }
+            return joined
+        }
+        throw PlanIssue.noRoute
     }
 
     private func meet(_ leg: Road, _ next: Road) -> Bool {
@@ -144,8 +162,10 @@ struct Planner {
         await Task.detached(priority: .userInitiated) {
             roads.compactMap { road in
                 Path(road.points).map { path in
-                    Route(
-                        name: name, kind: kind, path: path, corners: findCorners(path),
+                    let corners = findCorners(path)
+                    return Route(
+                        name: name, kind: kind, path: path, corners: corners,
+                        turns: findTurns(path, corners, road.directions),
                         duration: road.length > 0 ? road.duration * path.length / road.length : nil)
                 }
             }

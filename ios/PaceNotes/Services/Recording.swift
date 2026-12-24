@@ -12,7 +12,15 @@ struct Recording: Encodable {
         var points: [Point]
         var corners: [Corner]
         var crests: [Crest]
+        var turns: [Turn]
+
+        init(_ route: Route) {
+            (name, kind, duration, points) = (route.name, route.kind, route.duration, route.path.points)
+            (corners, crests, turns) = (route.corners, route.crests, route.turns)
+        }
     }
+    /// The route changed on the way.
+    struct Reroute: Encodable { var time: Double; var route: Road }
 
     private static let maxFixes = 40_000 // about 11 hours at one per second
 
@@ -21,15 +29,16 @@ struct Recording: Encodable {
     let savedAt = Date()
     let wording: Wording
     let route: Road
+    private(set) var reroutes: [Reroute] = []
     private(set) var fixes: [Fix] = []
     private(set) var calls: [Said] = []
 
     init(_ route: Route, _ wording: Wording) {
         self.wording = wording
-        self.route = Road(
-            name: route.name, kind: route.kind, duration: route.duration,
-            points: route.path.points, corners: route.corners, crests: route.crests)
+        self.route = Road(route)
     }
+
+    mutating func changed(to route: Route, time: Double) { reroutes.append(Reroute(time: time, route: Road(route))) }
 
     mutating func add(_ fix: Fix) {
         if fixes.count < Self.maxFixes { fixes.append(fix) }

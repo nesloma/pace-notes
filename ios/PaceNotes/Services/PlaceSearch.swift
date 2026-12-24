@@ -8,6 +8,9 @@ final class PlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
     /// Why there are none.
     private(set) var issue: PlanIssue?
 
+    /// Called when either changes.
+    @ObservationIgnored var onChange: () -> Void = {}
+
     private let completer = MKLocalSearchCompleter()
 
     override init() {
@@ -28,6 +31,7 @@ final class PlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
         MainActor.assumeIsolated {
             matches = self.completer.results
             issue = matches.isEmpty && !self.completer.queryFragment.isEmpty ? .noPlaces : nil
+            onChange()
         }
     }
 
@@ -37,6 +41,7 @@ final class PlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
             guard let issue else { return } // newer text took its place
             matches = []
             self.issue = issue
+            onChange()
         }
     }
 }
