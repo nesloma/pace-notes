@@ -1,9 +1,7 @@
 name: iOS
 
 on:
-  push:
-    paths: ["ios/**", "spec/**", ".github/workflows/ios.yml"]
-  workflow_dispatch:
+  workflow_dispatch: # by hand only: for work without a Mac
 
 permissions:
   contents: read

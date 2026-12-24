@@ -12,7 +12,8 @@ Open `ios/PaceNotes.xcodeproj` in Xcode 26 or later. Under **Signing & Capabilit
 team (and change the bundle identifier if Xcode says it is taken), then run it on your phone.
 It needs iOS 17. There are no keys or accounts to set up: maps, search and routes come from Apple.
 
-Every push builds the app on GitHub and saves a screenshot of each screen with the run.
+Without a Mac, start the **iOS** workflow by hand on GitHub's Actions page. It tests and builds the app
+and saves a screenshot of each screen with the run.
 
 ## Try it
 
