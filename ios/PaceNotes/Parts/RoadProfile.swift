@@ -16,7 +16,7 @@ struct RoadProfile: View {
     var body: some View {
         Canvas { context, size in
             let ground = size.height - Self.strip
-            let across = { (s: Double) in s / route.path.length * size.width }
+            let across = { (s: Double) -> Double in s / route.path.length * size.width }
             draw(context, ground: ground, across)
             context.fill(Path(CGRect(x: 0, y: ground, width: size.width, height: Self.strip)), with: .color(.fill))
             // On a long route corners share a place. The tighter is drawn over the gentler.
