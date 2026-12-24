@@ -19,6 +19,7 @@ final class VectorTests: XCTestCase {
             }
         }
         struct Road: Decodable { var name: String; var points: [Point]; var corners: [Expected] }
+        struct Joined: Decodable { var name: String; var legs: [[Point]]; var points: [Point] }
         struct Reviewed: Decodable { var road: String; var review: Review; var note: String }
         struct Said: Decodable { var time: Double; var s: Double; var text: String }
         struct Changed: Decodable, Equatable { var time: Double; var status: String }
@@ -30,6 +31,7 @@ final class VectorTests: XCTestCase {
             var statuses: [Changed]
         }
         var corners: [Road]
+        var legs: [Joined]
         var review: Reviewed
         var drives: [Run]
     }
@@ -45,6 +47,16 @@ final class VectorTests: XCTestCase {
         let road = try XCTUnwrap(vectors.corners.first { $0.name == name })
         let path = try XCTUnwrap(Path(road.points))
         return Route(name: name, kind: .demo, path: path, corners: findCorners(path))
+    }
+
+    func testJoiningLegs() {
+        for road in vectors.legs {
+            let points = joinLegs(road.legs)
+            XCTAssertEqual(points.count, road.points.count, road.name)
+            for (point, expected) in zip(points, road.points) {
+                XCTAssertLessThan(distance(point, expected), 0.05, road.name)
+            }
+        }
     }
 
     func testCornersAndNotes() throws {

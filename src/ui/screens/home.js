@@ -2,7 +2,11 @@ import { noteLine, tulip } from "../corner.js";
 import { choice, h } from "../dom.js";
 import { icon } from "../icons.js";
 
-const LOOPS = [15, 30, 60, 100];
+const LOOPS = [
+  { name: "Short", min: 3, max: 25 },
+  { name: "Medium", min: 25, max: 50 },
+  { name: "Long", min: 50, max: 75 },
+];
 
 // Purely an illustration of what the app does.
 const SAMPLE = [
@@ -12,7 +16,7 @@ const SAMPLE = [
 ];
 
 export function homeScreen({ actions, withToken }) {
-  let loop = 30;
+  let loop = LOOPS[1];
 
   const field = h("input.field", {
     id: "destination",
@@ -40,8 +44,12 @@ export function homeScreen({ actions, withToken }) {
 
   const lengths = choice(
     "Loop length",
-    LOOPS.map((miles) => ({ value: miles, label: `${miles} miles`, content: `${miles} mi` })),
-    (miles) => (loop = miles),
+    LOOPS.map((size) => ({
+      value: size,
+      label: `${size.name}, ${size.min} to ${size.max} miles`,
+      content: [size.name, h("small", {}, `${size.min}–${size.max} mi`)],
+    })),
+    (size) => (loop = size),
   );
   lengths.set(loop);
 

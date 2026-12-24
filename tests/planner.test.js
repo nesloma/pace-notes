@@ -5,7 +5,7 @@ import { distance, heading, travel, turnBetween } from "../src/core/geo.js";
 import { buildPath } from "../src/core/path.js";
 import { findCorners } from "../src/core/corners.js";
 import {
-  curviness, loopWaypoints, pickRoute, rankLoops, retraced, trimSpurs,
+  curviness, loopWaypoints, pickRoute, rankLoops, retraced,
 } from "../src/core/planner.js";
 
 const START = [-122.4, 45.2];
@@ -138,38 +138,25 @@ test("loopWaypoints: start and waypoints share a circle lying towards the bearin
   }
 });
 
-test("rankLoops: curvier first, then closer to the length; bad loops dropped", () => {
+test("rankLoops: curvier first, then closer to the range; bad loops dropped", () => {
   const plain = ring(1000);
   const curvy = ring(1000, 25);
-  const target = plain.path.length;
+  const { length } = plain.path;
+  const range = { min: length * 0.9, max: length * 1.3 };
   const doubled = routeFrom(outAndBack(mountain(18).path.points));
-  assert.ok(doubled.path.length > target * 0.5 && doubled.path.length < target * 1.8);
+  assert.ok(doubled.path.length > range.min / 1.2 && doubled.path.length < range.max * 1.2);
   const routes = [plain, ring(300), ring(1400), doubled, curvy, ring(2500)];
-  assert.deepEqual(rankLoops(routes, target), [4, 0, 2]);
-  assert.deepEqual(rankLoops([], target), []);
+  assert.deepEqual(rankLoops(routes, range), [4, 0, 2]);
+  assert.deepEqual(rankLoops([], range), []);
 });
 
-test("rankLoops: more than half as long again is not the loop asked for", () => {
+test("rankLoops: any length in the range is as good, a little outside will do", () => {
   const loop = ring(1000, 25);
-  assert.deepEqual(rankLoops([loop], loop.path.length / 1.6), []);
-  assert.deepEqual(rankLoops([loop], loop.path.length / 0.5), []);
-});
-
-test("trimSpurs: removes there-and-back detours and nothing else", () => {
-  const loop = ring(500).path.points;
-  const spur = outAndBack(drive([[180, 300], [40, 200]], loop[200]));
-  // A router may repeat the point where it turns round at a waypoint.
-  const tip = spur.length >> 1;
-  const doubled = [...spur.slice(0, tip + 1), ...spur.slice(tip)];
-  const detour = [...loop.slice(0, 200), ...doubled, ...loop.slice(201)];
-  assert.deepEqual(trimSpurs(detour), trimSpurs(loop));
-  assert.equal(trimSpurs(loop).length, loop.length);
-  assert.equal(trimSpurs(outAndBack(drive([[0, 700], [30, 800]]))).length, 1);
-  // Leaving home and returning on the same road is part of the loop.
-  const lane = drive([[0, 400]]);
-  const block = drive([[90, 300], [-90, 300], [-90, 300], [-90, 300]], lane[1]);
-  const lollipop = [...lane, ...block.slice(1), START];
-  assert.equal(trimSpurs(lollipop).length, lollipop.length);
+  const { length } = loop.path;
+  const offered = (min, max) => rankLoops([loop], { min: length * min, max: length * max }).length === 1;
+  assert.ok(offered(1, 2) && offered(0.2, 1) && offered(0.2, 5));
+  assert.ok(offered(1.15, 2) && offered(0.2, 0.87));
+  assert.ok(!offered(1.25, 2) && !offered(0.2, 0.8));
 });
 
 // --- The planning part of app.js, with a fake phone and fake Mapbox ----------
@@ -249,11 +236,12 @@ test("planning: a route that goes nowhere is dropped, or explained if it is the 
 test("planning: a rough position is refused", async () => {
   located(3000);
   answer = () => assert.fail("asked Mapbox");
-  await app.actions.findLoop(30);
+  await app.actions.findLoop({ name: "Medium", min: 25, max: 50 });
   assert.match(app.state.error, /precise location/);
 });
 
 const inTurn = (answers) => () => answers.shift();
+const SHORT = { name: "Short", min: 3, max: 25 };
 const lap = ring((15 * 1609.344) / 2 / Math.PI).path.points;
 
 test("planning: a loop survives bad answers in the other directions", async () => {
@@ -264,8 +252,9 @@ test("planning: a loop survives bad answers in the other directions", async () =
     urls.push(url);
     return next();
   };
-  await app.actions.findLoop(15);
+  await app.actions.findLoop(SHORT);
   assert.equal(app.state.error, null);
+  assert.equal(app.state.plan.title, "Short loop");
   assert.equal(app.state.plan.options.length, 1);
   assert.equal(urls.length, 4);
   for (const url of urls) assert.equal(url.searchParams.get("exclude"), "motorway,ferry");
@@ -277,10 +266,10 @@ test("planning: with no loop, a fault is reported ahead of missing roads", async
   const noRoad = [{ code: "NoSegment" }, 422];
   const outAndIn = directions([START, TARGET, START]);
   answer = inTurn([noRoad, noRoad, outAndIn, noRoad]);
-  await app.actions.findLoop(15);
+  await app.actions.findLoop(SHORT);
   assert.match(app.state.error, /No good loop/);
   answer = inTurn([noRoad, outAndIn, [{}, 401], noRoad]);
-  await app.actions.findLoop(15);
+  await app.actions.findLoop(SHORT);
   assert.match(app.state.error, /token/);
 });
 

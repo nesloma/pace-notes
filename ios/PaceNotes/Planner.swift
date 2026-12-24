@@ -17,6 +17,25 @@ struct Plan {
     var route: Route { options[selected].route }
 }
 
+/// Roughly how long a loop to look for.
+enum LoopSize: String, Codable, CaseIterable {
+    case short, medium, long
+
+    var name: String { rawValue.capitalized }
+
+    var miles: ClosedRange<Int> {
+        switch self {
+        case .short: 3...25
+        case .medium: 25...50
+        case .long: 50...75
+        }
+    }
+
+    var metres: ClosedRange<Double> {
+        Double(miles.lowerBound) * 1609.344...Double(miles.upperBound) * 1609.344
+    }
+}
+
 /// Finds roads and turns them into routes with notes.
 struct Planner {
     private static let farthest = 500_000.0 // metres; a match beyond this is probably the wrong one
@@ -45,9 +64,11 @@ struct Planner {
 
     /// Tries each direction in turn, one request at a time, because Apple limits how
     /// often an app may ask.
-    func loop(miles: Int, from start: Point) async throws -> Plan {
-        let length = Double(miles) * 1609.344
-        let name = "\(miles) mile loop"
+    func loop(_ size: LoopSize, from start: Point) async throws -> Plan {
+        let lengths = size.metres
+        let middle = (lengths.lowerBound + lengths.upperBound) / 2
+        var aim = middle
+        let name = "\(size.name) loop"
         var loops: [Route] = []
         var failure: Error?
         // A random first direction, so that asking again can give a different loop.
@@ -55,19 +76,23 @@ struct Planner {
         for i in Self.bearings.indices {
             let bearing = Self.bearings[(first + i) % Self.bearings.count]
             do {
-                if let road = try await loopRoad(length, start, bearing) {
-                    loops += await prepare([road], name: name, kind: .loop)
+                let road = try await loopRoad(aim, start, bearing, longest: lengths.upperBound * 2)
+                guard let road, let route = await prepare([road], name: name, kind: .loop).first else { continue }
+                loops.append(route)
+                // Water and hills make for detours. If this loop is too long, aim for less the next way.
+                if !lengths.contains(route.path.length) {
+                    aim = min(max(aim * middle / route.path.length, middle / 2), middle * 1.5)
                 }
-            } catch let issue as PlanIssue where issue == .noRoute {
-                continue // water or no roads that way
+            } catch let issue as PlanIssue where issue == .noRoute || issue == .failed {
+                continue // water or no roads that way; of a point at sea Apple says only that it failed
             } catch {
                 try Task.checkCancellation()
                 failure = error
                 break // the connection or Apple's limit; more requests would not help
             }
-            if loops.contains(where: { isGood($0, length) }) { break }
+            if loops.contains(where: { isGood($0, lengths) }) { break }
         }
-        let ranked = rankLoops(loops, targetLength: length).prefix(3)
+        let ranked = rankLoops(loops, lengths: lengths).prefix(3)
         if ranked.isEmpty { throw failure ?? PlanIssue.noLoop }
 
         let options = ranked.enumerated().map { i, index in
@@ -78,25 +103,37 @@ struct Planner {
     }
 
     /// MapKit plans from one place to one other, so a loop is legs joined end to end.
-    private func loopRoad(_ length: Double, _ start: Point, _ bearing: Double) async throws -> Road? {
+    private func loopRoad(
+        _ length: Double, _ start: Point, _ bearing: Double, longest: Double
+    ) async throws -> Road? {
         let stops = [start] + loopWaypoints(start, length: length, bearing: bearing) + [start]
-        var whole = Road(points: [], length: 0, duration: 0)
+        var legs: [Road] = []
         for (from, to) in zip(stops, stops.dropFirst()) {
             // Start from where the last leg really ended, not where it was sent.
-            let from = whole.points.last ?? from
+            let from = legs.last?.points.last ?? from
             guard let leg = try await roads.routes(from: from, to: to, avoidHighways: true).first else { return nil }
-            whole.points += leg.points
-            whole.length += leg.length
-            whole.duration += leg.duration
-            if whole.length > length * maxLoop * 1.5 { return nil } // trimming will not save it
+            // Apple may still start on another road nearby. Then end the last leg on that road instead.
+            if let last = legs.last, !meet(last, leg) {
+                let moved = try await roads.routes(from: last.points[0], to: leg.points[0], avoidHighways: true).first
+                guard let moved, meet(moved, leg), legs.count < 2 || meet(legs[legs.count - 2], moved) else { return nil }
+                legs[legs.count - 1] = moved
+            }
+            legs.append(leg)
+            // Cutting the U-turns will not save it.
+            if legs.map(\.length).reduce(0, +) > longest { return nil }
         }
-        // Each leg ignores which way the car arrived, so there-and-back spurs are normal.
-        whole.points = trimSpurs(whole.points)
-        return whole
+        return Road(
+            points: joinLegs(legs.map(\.points)),
+            length: legs.map(\.length).reduce(0, +),
+            duration: legs.map(\.duration).reduce(0, +))
     }
 
-    private func isGood(_ route: Route, _ length: Double) -> Bool {
-        abs(route.path.length / length - 1) < 0.25 && retraced(route.path) < 0.15 && curviness(route) > 40
+    private func meet(_ leg: Road, _ next: Road) -> Bool {
+        distance(leg.points[leg.points.count - 1], next.points[0]) < 20
+    }
+
+    private func isGood(_ route: Route, _ lengths: ClosedRange<Double>) -> Bool {
+        lengths.contains(route.path.length) && retraced(route.path) < 0.15 && curviness(route) > 40
     }
 
     /// Finding corners takes a moment on a long road, so it happens off the main thread.

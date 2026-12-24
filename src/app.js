@@ -2,8 +2,9 @@ import { findCorners } from "./core/corners.js";
 import { demoPoints } from "./core/demo-stage.js";
 import { Drive } from "./core/drive.js";
 import { distance } from "./core/geo.js";
+import { joinLegs } from "./core/legs.js";
 import { buildPath } from "./core/path.js";
-import { curviness, loopWaypoints, pickRoute, rankLoops, trimSpurs } from "./core/planner.js";
+import { curviness, loopWaypoints, pickRoute, rankLoops } from "./core/planner.js";
 import { applyReviews, makeReview, putReview, removeReview } from "./core/reviews.js";
 import { SimCar } from "./core/sim.js";
 import { currentFix, now, watchFixes } from "./services/location.js";
@@ -161,26 +162,28 @@ function findRoute(text) {
   });
 }
 
-function findLoop(miles) {
+/** Finds loops of about `size`: { name, min, max } in miles. */
+function findLoop(size) {
   if (!mapbox) return set({ settingsOpen: true });
   return task("Looking for a good loop…", async (signal) => {
     const start = await startingPoint(signal);
-    const target = miles * METRES_PER_MILE;
+    const lengths = { min: size.min * METRES_PER_MILE, max: size.max * METRES_PER_MILE };
+    const middle = (lengths.min + lengths.max) / 2;
     const results = await Promise.allSettled(
       LOOP_BEARINGS.map((bearing) =>
-        mapbox.directions([start, ...loopWaypoints(start, target, bearing), start], {
+        mapbox.directions([start, ...loopWaypoints(start, middle, bearing), start], {
           avoid: ["motorway", "ferry"],
           signal,
         }),
       ),
     );
     signal.throwIfAborted();
-    const name = `${miles} mile loop`;
+    const name = `${size.name} loop`;
     const routes = results
       .filter((result) => result.status === "fulfilled")
-      .map((result) => makeRoute(name, "loop", withoutSpurs(result.value[0])))
+      .map((result) => makeRoute(name, "loop", withoutUTurns(result.value[0])))
       .filter(Boolean);
-    const ranked = rankLoops(routes, target).slice(0, 3).map((i) => routes[i]);
+    const ranked = rankLoops(routes, lengths).slice(0, 3).map((i) => routes[i]);
     if (!ranked.length) {
       // Water or missing roads one way is normal. A bad token or connection is worth reporting.
       const broken = results.find(({ reason }) => reason && !reason.unroutable);
@@ -190,8 +193,8 @@ function findLoop(miles) {
   });
 }
 
-function withoutSpurs({ points, duration }) {
-  const kept = trimSpurs(points);
+function withoutUTurns({ points, duration }) {
+  const kept = joinLegs([points]);
   if (kept.length < 2) return { points: kept, duration };
   return { points: kept, duration: (duration * buildPath(kept).length) / buildPath(points).length };
 }

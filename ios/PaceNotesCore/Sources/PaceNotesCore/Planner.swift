@@ -15,10 +15,9 @@ private let maxDetour = 1.35 // times the shortest route
 private let maxRouteRetraced = 0.25
 
 // Road length compared with the circle it follows. Lower than a routing service with
-// through-points needs, because trimming the spurs from joined legs shortens the loop.
+// through-points needs, because cutting the U-turns from joined legs shortens the loop.
 private let roadWinding = 1.1
-private let minLoop = 0.6 // times the length asked for
-public let maxLoop = 1.5
+private let loopSlack = 1.2 // times too short or too long that a loop may be
 private let maxLoopRetraced = 0.4
 
 /// How much bending the route has per km, from 0 (straight) towards 100.
@@ -120,31 +119,17 @@ public func loopWaypoints(_ start: Point, length: Double, bearing: Double) -> [P
     return [270.0, 0, 90].map { travel(centre, bearing + $0, radius) }
 }
 
-/// The same drive without its there-and-back detours. A waypoint often lands
-/// down a dead end, and the route goes in, turns round and comes out again.
-/// Leaves fewer than two points if there was nothing else to the drive.
-public func trimSpurs(_ points: [Point]) -> [Point] {
-    var kept: [Point] = []
-    for point in points {
-        if let last = kept.last, distance(last, point) < 0.5 { continue }
-        if kept.count > 1, distance(kept[kept.count - 2], point) < 0.5 {
-            kept.removeLast()
-        } else {
-            kept.append(point)
-        }
-    }
-    return kept
-}
-
-/// Indices of the loops worth offering, best first.
-public func rankLoops(_ routes: [Route], targetLength: Double) -> [Int] {
+/// Indices of the loops worth offering, best first. Any length in `lengths` (metres)
+/// is as good as another; a little outside is offered, but ranks lower.
+public func rankLoops(_ routes: [Route], lengths: ClosedRange<Double>) -> [Int] {
     var ranked: [(index: Int, score: Double)] = []
     for (index, route) in routes.enumerated() {
-        let ratio = route.path.length / targetLength
-        guard ratio >= minLoop && ratio <= maxLoop else { continue }
+        let length = route.path.length
+        let outside = max(1, lengths.lowerBound / length, length / lengths.upperBound)
+        guard outside <= loopSlack else { continue }
         let repeated = retraced(route.path)
         if repeated > maxLoopRetraced { continue }
-        ranked.append((index, Double(curviness(route)) - 60 * abs(log(ratio)) - 80 * repeated))
+        ranked.append((index, Double(curviness(route)) - 200 * log(outside) - 80 * repeated))
     }
     return ranked.sorted { ($1.score, $0.index) < ($0.score, $1.index) }.map(\.index)
 }

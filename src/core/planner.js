@@ -1,4 +1,4 @@
-import { distance, rad, turnBetween, travel } from "./geo.js";
+import { rad, turnBetween, travel } from "./geo.js";
 
 /**
  * Choosing roads by their shape. Everything here describes map geometry only;
@@ -17,8 +17,7 @@ const MAX_DETOUR = 1.35; // times the shortest route
 const MAX_ROUTE_RETRACED = 0.25;
 
 const ROAD_WINDING = 1.3; // road length compared with the circle it follows
-const MIN_LOOP = 0.6; // times the length asked for
-const MAX_LOOP = 1.5;
+const LOOP_SLACK = 1.2; // times too short or too long that a loop may be
 const MAX_LOOP_RETRACED = 0.4;
 
 /** How much bending the route has per km, from 0 (straight) towards 100. */
@@ -140,30 +139,18 @@ export function loopWaypoints(start, length, bearing) {
 }
 
 /**
- * The same drive without its there-and-back detours. A waypoint often lands
- * down a dead end, and the route goes in, turns round and comes out again.
- * Leaves fewer than two points if there was nothing else to the drive.
+ * Indices of the loops worth offering, best first. Any length from `min` to `max`
+ * metres is as good as another; a little outside is offered, but ranks lower.
  */
-export function trimSpurs(points) {
-  const same = (a, b) => a && distance(a, b) < 0.5;
-  const kept = [];
-  for (const point of points) {
-    if (same(kept.at(-1), point)) continue;
-    if (same(kept.at(-2), point)) kept.pop();
-    else kept.push(point);
-  }
-  return kept;
-}
-
-/** Indices of the loops worth offering, best first. */
-export function rankLoops(routes, targetLength) {
+export function rankLoops(routes, { min, max }) {
   const ranked = [];
   routes.forEach((route, index) => {
-    const ratio = route.path.length / targetLength;
-    if (!(ratio >= MIN_LOOP && ratio <= MAX_LOOP)) return;
+    const { length } = route.path;
+    const outside = Math.max(1, min / length, length / max);
+    if (!(outside <= LOOP_SLACK)) return;
     const repeated = retraced(route.path);
     if (repeated > MAX_LOOP_RETRACED) return;
-    const score = curviness(route) - 60 * Math.abs(Math.log(ratio)) - 80 * repeated;
+    const score = curviness(route) - 200 * Math.log(outside) - 80 * repeated;
     ranked.push({ index, score });
   });
   ranked.sort((a, b) => b.score - a.score || a.index - b.index);

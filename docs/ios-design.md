@@ -187,8 +187,8 @@ stated.
 1. `.searchable`, always visible, prompt "Place or address". While typing: a plain list of
    `MKLocalSearchCompleter` results near the user, title (`.body` semibold) over subtitle (`.subheadline`, `soft`).
    Tapping one, or Search on the keyboard, starts planning. No matches: "No places found" / "Try adding a town."
-2. "Or a winding loop from here": segmented picker `15 mi` `30 mi` `60 mi` `100 mi`, 30 chosen at first and remembered;
-   main button "Find a loop".
+2. "Or a winding loop from here": segmented picker `Short` `Medium` `Long`, Medium chosen at first and remembered.
+   Under it the range (`.subheadline`, `soft`): "3 to 25 miles", "25 to 50 miles" or "50 to 75 miles". Main button "Find a loop".
 3. "How corners are called": grade scale. Each column is a grade-coloured tile, radius 6: a 52 pt sign without its own background
    above the number (24 pt heavy), 6 above, 8 below. Signs are right-handers: 1 hairpin 178°, 2 105°, 3 80°, 4 58°, 5 40°, 6 26°.
    Under it "Tightest" at the left, "Gentlest" at the right. Secondary button "Try it on a demo road": starts the demo at once,
@@ -223,7 +223,7 @@ Ask for location permission (When In Use) the first time a search result or "Fin
 
 ### Choose a route
 
-`card`. Inline title: the place, or "30 mile loop". Top to bottom:
+`card`. Inline title: the place, or "Medium loop". Top to bottom:
 
 1. Map, overview, filling the space left, at least 200 high.
 2. Key, 36 high: "Tightest", six 20-high grade tiles with numbers (15 pt heavy, radius 3, gap 2), "Gentlest".

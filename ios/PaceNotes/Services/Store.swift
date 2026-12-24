@@ -5,7 +5,18 @@ struct Preferences: Codable, Equatable {
     var wording = Wording.numeric
     var prefersWinding = true
     var sound = true
-    var loopMiles = 30
+    var loop = LoopSize.medium
+}
+
+extension Preferences {
+    /// Settings saved by another version may lack some of these; the rest still count.
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        wording = (try? saved.decode(Wording.self, forKey: .wording)) ?? wording
+        prefersWinding = (try? saved.decode(Bool.self, forKey: .prefersWinding)) ?? prefersWinding
+        sound = (try? saved.decode(Bool.self, forKey: .sound)) ?? sound
+        loop = (try? saved.decode(LoopSize.self, forKey: .loop)) ?? loop
+    }
 }
 
 /// What is kept between launches.

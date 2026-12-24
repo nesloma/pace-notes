@@ -46,10 +46,12 @@ struct HomeScreen: View {
         @Bindable var model = model
         return VStack(alignment: .leading, spacing: 12) {
             Text("Or a winding loop from here").font(.title2.bold())
-            let picker = Picker("Loop length", selection: $model.preferences.loopMiles) {
-                ForEach([15, 30, 60, 100], id: \.self) { Text("\($0) mi") }
+            let picker = Picker("Loop length", selection: $model.preferences.loop) {
+                ForEach(LoopSize.allCases, id: \.self) { Text($0.name) }
             }
             if typeSize.isAccessibilitySize { picker.pickerStyle(.menu) } else { picker.pickerStyle(.segmented) }
+            let miles = model.preferences.loop.miles
+            Text("\(miles.lowerBound) to \(miles.upperBound) miles").font(.subheadline).foregroundStyle(Color.soft)
             Button("Find a loop") { model.findLoop() }.buttonStyle(.main)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

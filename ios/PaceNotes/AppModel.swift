@@ -69,8 +69,8 @@ final class AppModel {
     }
 
     func findLoop() {
-        makePlan(.loop) { [planner, miles = preferences.loopMiles] start in
-            try await planner.loop(miles: miles, from: start)
+        makePlan(.loop) { [planner, size = preferences.loop] start in
+            try await planner.loop(size, from: start)
         }
     }
 

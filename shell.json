@@ -5,6 +5,7 @@
   "./src/core/demo-stage.js",
   "./src/core/drive.js",
   "./src/core/geo.js",
+  "./src/core/legs.js",
   "./src/core/notes.js",
   "./src/core/path.js",
   "./src/core/planner.js",

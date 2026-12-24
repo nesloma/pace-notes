@@ -7,6 +7,7 @@ test("the engine still gives the recorded answers (if a change is intended: npm 
   const recorded = JSON.parse(readFileSync("spec/vectors.json", "utf8"));
   const current = JSON.parse(JSON.stringify(vectors()));
   assert.deepEqual(current.corners, recorded.corners);
+  assert.deepEqual(current.legs, recorded.legs);
   assert.deepEqual(current.review, recorded.review);
   assert.deepEqual(current.drives, recorded.drives);
 });

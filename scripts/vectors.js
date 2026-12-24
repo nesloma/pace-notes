@@ -5,6 +5,7 @@ import { findCorners } from "../src/core/corners.js";
 import { demoPoints } from "../src/core/demo-stage.js";
 import { Drive } from "../src/core/drive.js";
 import { deg, travel } from "../src/core/geo.js";
+import { joinLegs } from "../src/core/legs.js";
 import { noteFor, WORDINGS } from "../src/core/notes.js";
 import { buildPath } from "../src/core/path.js";
 import { applyReviews, makeReview } from "../src/core/reviews.js";
@@ -38,7 +39,11 @@ const FAULTY = {
 
 /** Points at the ends of [metres, compass heading] legs. */
 function track(...legs) {
-  const points = [[-121.06, 39.22]];
+  return trackFrom([-121.06, 39.22], ...legs);
+}
+
+function trackFrom(start, ...legs) {
+  const points = [start];
   for (const [metres, compass] of legs) points.push(travel(points.at(-1), compass, metres));
   return points;
 }
@@ -47,6 +52,38 @@ function outAndBack() {
   const out = roadPoints(OUT);
   const compass = OUT.reduce((sum, [length, radius]) => sum + (radius ? deg(length / radius) : 0), 0);
   return [...out, ...roadPoints(BACK, { start: out.at(-1), heading: compass + 180 }).slice(1)];
+}
+
+/** Separately planned legs with U-turns between or in them: name to legs. */
+function turningLegs() {
+  const home = track([2000, 0]);
+  const [, corner] = home;
+  const rest = trackFrom(corner, [2000, 90], [2000, 180], [2000, 270]);
+  const end = trackFrom(corner, [120, 0], [200, 20], [90, 35], [150, 20]);
+  const side = trackFrom(corner, [900, 0], [900, 8], [900, 0]);
+  const otherSide = trackFrom(travel(side[3], 270, 12), [900, 180], [900, 188], [888, 180]);
+  const on = [travel(corner, 0, 12), ...rest.slice(1)];
+  const ring = Array.from({ length: 20 }, (_, i) => [4, i * 18 + 60]);
+  const hairpins = track(
+    [180, 90], [5, 0], [5, 0], [180, 270], [5, 0], [5, 0], [180, 90], [5, 0], [5, 0], [180, 270],
+  );
+  return {
+    "a dead end, with different points left out each way": [
+      [...home, end[1], end[3], end[4]], [end[4], end[2], end[1], ...rest],
+    ],
+    "once round the block": [
+      [...home, ...trackFrom(corner, [400, 0], [150, 0], [150, 90], [150, 180], [150, 270]).slice(1), ...rest],
+    ],
+    "a lap of a roundabout": [[...home.slice(0, 1), ...trackFrom(corner, ...ring, ...ring.slice(0, 6)), ...rest.slice(1)]],
+    "a divided road, turning at the join": [[...home, ...side.slice(1)], [...otherSide, ...on]],
+    "a divided road, turning far from a join": [[...home, ...side.slice(1), ...otherSide, ...on]],
+    "hairpins 10 m apart, which stay": [hairpins],
+    "legs that join just before a hairpin, which stays": [hairpins.slice(0, 5), hairpins.slice(4)],
+    "a U-turn over a wide median, which refuses the loop": [
+      [...home, ...side.slice(1), ...trackFrom(travel(side[3], 270, 70), [900, 180], [900, 188], [830, 180]), ...rest.slice(1)],
+    ],
+    "there and back, which leaves nothing": [end, [...end].reverse()],
+  };
 }
 
 const roundTo = (value, places) => (value === null ? null : Number(value.toFixed(places)));
@@ -107,6 +144,10 @@ export function vectors() {
       ...faulty.map(([name, points]) => ({ name, points, corners: describe(points) })),
       { name: "demo stage", points: demo, corners: describe(demo) },
     ],
+    legs: Object.entries(turningLegs()).map(([name, exact]) => {
+      const legs = exact.map((points) => points.map(roundPoint));
+      return { name, legs, points: joinLegs(legs).map(roundPoint) };
+    }),
     review: {
       road: "demo stage",
       review,

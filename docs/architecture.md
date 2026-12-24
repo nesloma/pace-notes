@@ -60,7 +60,8 @@ Fix     = { point, accuracy /* m */, speed /* m/s or null */, heading /* deg or 
 | `caller.js` | `class Caller` |
 | `tracker.js` | `class Tracker` |
 | `drive.js` | `class Drive` ties tracker and caller together, plus trip stats |
-| `planner.js` | `curviness(route)`, `retraced(path)`, `pickRoute(routes, preferWinding)`, `loopWaypoints(...)`, `trimSpurs(points)`, `rankLoops(routes, targetLength)` |
+| `planner.js` | `curviness(route)`, `retraced(path)`, `pickRoute(routes, preferWinding)`, `loopWaypoints(...)`, `rankLoops(routes, { min, max })` |
+| `legs.js` | `joinLegs(legs)`: separately planned legs as one line, with every U-turn cut out |
 | `sim.js` | `class SimCar(route)`: a simulated car that emits fixes |
 | `demo-stage.js` | `demoPoints()` |
 
@@ -133,7 +134,7 @@ state = {
 
 actions = {
   saveToken(text), openSettings(), closeSettings(), setPref(key, value), dismissError(),
-  findRoute(text), findLoop(miles), cancel(),
+  findRoute(text), findLoop({ name, min, max } /* miles */), cancel(),
   selectOption(id), startDrive(), startDemo(), stopDrive(),
   openNotes(), closeNotes(), saveReview(cornerId, changes), resetReview(cornerId),
   saveRecording(), goHome(),
@@ -163,6 +164,8 @@ engine change, run `npm run vectors`, review the diff, and change both engines t
 | `Screens/` | One file per screen |
 
 MapKit has no stops along the way, so a loop is four routes joined end to end. Each leg ignores
-which way the car arrived, so `trimSpurs` then cuts the there-and-back detours, and building
-the path cleans up small overshoots at the joins. Apple limits how often an app may ask, so
-legs are requested one at a time and the search ends at the first good loop.
+which way the car arrived, so `joinLegs` then cuts out every U-turn and the road driven there
+and back to it, and building the path cleans up small overshoots at the joins. A leg can also
+start on another road than the last one ended on; then the last leg is asked for again, to
+there. Apple limits how often an app may ask, so legs are requested one at a time and the
+search ends at the first good loop.
