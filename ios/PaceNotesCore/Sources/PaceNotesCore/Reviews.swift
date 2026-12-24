@@ -66,14 +66,27 @@ public struct Changes: Codable, Equatable, Sendable {
 /// A correction. It belongs to a place and a direction of travel, not to a corner
 /// id, so it reappears on any later route round the same bend.
 public struct Review: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case crest }
+    /// Nil for a corner's. Of a crest's changes only `muted` counts.
+    public var kind: Kind?
     public var at: Point
     public var heading: Double
     public var changes: Changes
 
-    public init(_ corner: Corner, _ changes: Changes) {
-        at = corner.at
-        heading = corner.heading
+    public init(_ note: some Note, _ changes: Changes) {
+        kind = note.kind
+        at = note.at
+        heading = note.heading
         self.changes = changes
+    }
+}
+
+/// New crests, with `muted` set.
+public func reviewCrests(_ crests: [Crest], _ reviews: [Review]) -> [Crest] {
+    crests.map { crest in
+        var crest = crest
+        crest.muted = reviewFor(reviews, crest)?.changes.muted ?? false
+        return crest
     }
 }
 
@@ -84,10 +97,10 @@ public func applyReviews(_ corners: [Corner], _ reviews: [Review]) -> [Corner] {
     // wins, then the more recently saved.
     var winners = [Int: (review: Review, metres: Double)]()
     for review in reviews {
-        guard let match = nearest(corners, review.at, review.heading) else { continue }
+        guard let match = nearest(corners, review) else { continue }
         let nearestCorner = corners[match.index]
         for (i, corner) in corners.enumerated()
-        where corner.dir == nearestCorner.dir && isSameApex(corner, nearestCorner.at, nearestCorner.heading) {
+        where corner.dir == nearestCorner.dir && isSameApex(corner, nearestCorner) {
             if let winner = winners[i], match.metres > winner.metres { continue }
             winners[i] = (review, match.metres)
         }
@@ -99,38 +112,45 @@ public func applyReviews(_ corners: [Corner], _ reviews: [Review]) -> [Corner] {
 
 /// `reviews` with `review` added, replacing any earlier one for the same apex.
 public func putReview(_ reviews: [Review], _ review: Review) -> [Review] {
-    reviews.filter { !isSameApex($0, review.at, review.heading) } + [review]
+    reviews.filter { !isSameApex($0, review) } + [review]
 }
 
-/// `reviews` without the corner's review.
-public func removeReview(_ reviews: [Review], _ corner: Corner) -> [Review] {
-    let match = nearest(reviews, corner.at, corner.heading)
+/// `reviews` without the corner's or the crest's review.
+public func removeReview(_ reviews: [Review], _ corner: some Note) -> [Review] {
+    let match = nearest(reviews, corner)
     return reviews.enumerated()
-        .filter { $0.offset != match?.index && !isSameApex($0.element, corner.at, corner.heading) }
+        .filter { $0.offset != match?.index && !isSameApex($0.element, corner) }
         .map(\.element)
 }
 
-/// The nearest item that faces the same way.
-private func nearest(
-    _ items: [some Placed], _ at: Point, _ heading: Double
-) -> (index: Int, metres: Double)? {
+private func reviewFor(_ reviews: [Review], _ corner: some Note) -> Review? {
+    nearest(reviews, corner).map { reviews[$0.index] }
+}
+
+/// The nearest item of the same kind as `place` that faces the same way.
+private func nearest(_ items: [some Placed], _ place: some Placed) -> (index: Int, metres: Double)? {
     var best: (index: Int, metres: Double)?
-    for (index, item) in items.enumerated() where abs(turnBetween(item.heading, heading)) <= matchTurn {
-        let metres = distance(item.at, at)
+    for (index, item) in items.enumerated() where item.kind == place.kind {
+        if abs(turnBetween(item.heading, place.heading)) > matchTurn { continue }
+        let metres = distance(item.at, place.at)
         if metres <= matchDistance && metres < best?.metres ?? .infinity { best = (index, metres) }
     }
     return best
 }
 
-private protocol Placed {
+/// What a review can be compared with: a note, or another review.
+public protocol Placed {
+    var kind: Review.Kind? { get }
     var at: Point { get }
     var heading: Double { get }
 }
-extension Corner: Placed {}
+extension Corner { public var kind: Review.Kind? { nil } }
+extension Crest { public var kind: Review.Kind? { .crest } }
 extension Review: Placed {}
 
-private func isSameApex(_ item: some Placed, _ at: Point, _ heading: Double) -> Bool {
-    distance(item.at, at) <= sameApexDistance && abs(turnBetween(item.heading, heading)) <= matchTurn
+private func isSameApex(_ a: some Placed, _ b: some Placed) -> Bool {
+    a.kind == b.kind && distance(a.at, b.at) <= sameApexDistance
+        && abs(turnBetween(a.heading, b.heading)) <= matchTurn
 }
 
 /// Applies changes so the result still makes sense as a corner.

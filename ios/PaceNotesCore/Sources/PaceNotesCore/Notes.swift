@@ -13,8 +13,9 @@ private let speechStart = 0.3
 private let speechSyllable = 0.22
 private let speechComma = 0.15
 
-/// One corner's note. The brief form is only direction plus the tightest grade, or the shape.
-public func noteFor(_ corner: Corner, _ wording: Wording, brief: Bool = false) -> String {
+/// The note for one corner or crest. The brief form is only direction plus the tightest grade, or the shape.
+public func noteFor(_ note: any Note, _ wording: Wording, brief: Bool = false) -> String {
+    guard let corner = note as? Corner else { return "crest" }
     let descriptive = wording == .descriptive
     func text(_ grade: Int) -> String { descriptive ? gradeWords[grade - 1] : String(grade) }
 
@@ -28,18 +29,23 @@ public func noteFor(_ corner: Corner, _ wording: Wording, brief: Bool = false) -
         words.append(text(change.grade))
     }
     if corner.long { words.append("long") }
+    // A crest in the corner belongs to its note, unless a remark typed by hand already says it.
+    if hasCrest(corner) && corner.remark?.lowercased().contains("crest") != true { words.append("over crest") }
     let note = words.joined(separator: " ")
     return corner.remark.map { "\(note), \($0)" } ?? note
 }
 
-/// Several corners in one breath, linked by the road between them.
-public func phraseFor(_ corners: [Corner], _ wording: Wording, brief: Bool = false) -> String {
+/// Whether a crest is in the corner. One that hides it comes before it (see joinCrests).
+public func hasCrest(_ corner: any Note) -> Bool { (corner.crest ?? -.infinity) >= corner.entry }
+
+/// Several corners and crests in one breath, in the order of the road, linked by the road between them.
+public func phraseFor(_ corners: [any Note], _ wording: Wording, brief: Bool = false) -> String {
     var text = ""
     for (i, corner) in corners.enumerated() {
         if i > 0 {
             let previous = corners[i - 1]
             let link = linkFor(corner.entry - previous.exit)
-            let pause = !brief && previous.remark != nil && !link.hasPrefix(",")
+            let pause = !brief && (previous as? Corner)?.remark != nil && !link.hasPrefix(",")
             text += pause ? ",\(link)" : link
         }
         text += noteFor(corner, wording, brief: brief)
@@ -52,12 +58,17 @@ public func phraseFor(_ corners: [Corner], _ wording: Wording, brief: Bool = fal
 private func linkFor(_ gap: Double) -> String {
     if gap <= into { return " into " }
     if gap <= and { return " and " }
-    let step = gap < 100 ? 10.0 : 50.0
-    return ", \(Int((gap / step).rounded() * step)), "
+    return ", \(roundMetres(gap)), "
+}
+
+/// The one way distances along the road are rounded, spoken or shown.
+public func roundMetres(_ metres: Double) -> Int {
+    let step = metres < 100 ? 10.0 : 50.0
+    return Int((metres / step).rounded() * step)
 }
 
 /// Roughly how long a voice takes to say `text`, in seconds.
-func speechSeconds(_ text: String) -> Double {
+public func speechSeconds(_ text: String) -> Double {
     var syllables = 0
     var word = ""
     func finishWord() {

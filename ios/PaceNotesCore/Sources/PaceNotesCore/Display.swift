@@ -2,10 +2,10 @@ import Foundation
 
 // Words and numbers for the screen.
 
-/// A distance along the road: metres to the nearest ten, then miles.
+/// A distance along the road: metres, rounded as the voice does, then miles.
 public func roadDistance(_ metres: Double) -> (value: String, unit: String) {
-    let tens = Int((metres / 10).rounded()) * 10
-    return tens < 1000 ? (String(tens), "m") : (String(format: "%.1f", metres / 1609.344), "mi")
+    let rounded = roundMetres(metres)
+    return rounded < 1000 ? (String(rounded), "m") : (String(format: "%.1f", metres / 1609.344), "mi")
 }
 
 public func roadText(_ metres: Double) -> String {
@@ -19,8 +19,8 @@ public func milesText(_ metres: Double) -> String {
     return String(format: miles < 99.95 ? "%.1f mi" : "%.0f mi", miles)
 }
 
-/// The road leading to a corner from the one before it.
-public func linkText(from previous: Corner?, to corner: Corner) -> String {
+/// The road leading to a corner or crest from the one before it.
+public func linkText(from previous: (any Note)?, to corner: any Note) -> String {
     let gap = corner.entry - (previous?.exit ?? 0)
     return previous != nil && gap <= into ? "into" : roadText(gap)
 }
@@ -38,6 +38,14 @@ public func clockText(_ seconds: Double) -> String {
         : String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
 }
 
+extension Note {
+    /// The whole note, as a line of text.
+    public func line(_ wording: Wording) -> String {
+        let note = noteFor(self, wording)
+        return note.prefix(1).uppercased() + note.dropFirst()
+    }
+}
+
 extension Corner {
     /// What the big sign says.
     public var mark: String { shape.map { $0.rawValue.capitalized } ?? numberMark }
@@ -49,17 +57,13 @@ extension Corner {
         return String(grade)
     }
 
-    /// The whole note, as a line of text.
-    public func line(_ wording: Wording) -> String {
-        let note = noteFor(self, wording)
-        return note.prefix(1).uppercased() + note.dropFirst()
-    }
-
-    /// What the big sign leaves out. In words, that is everything: the voice does not say the number.
-    public func rest(_ wording: Wording) -> String {
-        if wording == .descriptive { return line(wording) }
+    /// What the big sign leaves out, but for a crest in the corner. The same in both wordings, as the sign is.
+    public var rest: String {
+        var corner = self
+        corner.crest = nil
+        if shape == nil && change?.kind == .tightens { corner.change = nil } // "5›3" says it
         let spoken = "\(dir == .left ? "left" : "right") \(shape?.rawValue ?? String(grade))"
-        return String(noteFor(self, wording).dropFirst(spoken.count).drop { $0 == "," || $0 == " " })
+        return String(noteFor(corner, .numeric).dropFirst(spoken.count).drop { $0 == "," || $0 == " " })
     }
 
     public var isTight: Bool { tightGrade <= 3 }

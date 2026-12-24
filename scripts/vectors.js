@@ -2,14 +2,16 @@
 // gives the same answers. Run: npm run vectors, and review the diff.
 import { writeFileSync } from "node:fs";
 import { findCorners } from "../src/core/corners.js";
+import { confirmCrests, findCrests, heightPoints, joinCrests, pointsBeside } from "../src/core/crests.js";
 import { demoPoints } from "../src/core/demo-stage.js";
 import { Drive } from "../src/core/drive.js";
 import { deg, travel } from "../src/core/geo.js";
 import { joinLegs } from "../src/core/legs.js";
-import { noteFor, WORDINGS } from "../src/core/notes.js";
-import { buildPath } from "../src/core/path.js";
-import { applyReviews, makeReview } from "../src/core/reviews.js";
+import { noteFor, speechSeconds, WORDINGS } from "../src/core/notes.js";
+import { buildPath, placesNear } from "../src/core/path.js";
+import { applyReviews, makeReview, reviewCrests } from "../src/core/reviews.js";
 import { SimCar } from "../src/core/sim.js";
+import { GROUND } from "../tests/ground.js";
 import { arc, messyPoints, roadPoints } from "../tests/road.js";
 
 const ROADS = {
@@ -17,6 +19,13 @@ const ROADS = {
   "S-bend": [[150], arc(35, 70), arc(35, -70), [150]],
   "tightens then opens": [[150], arc(110, 45), arc(28, 60), [200], arc(28, -60), arc(110, -45), [150]],
   "gentle road, nothing to say": [[300], arc(900, 25), [300]],
+  "corners at the start line": [[15], arc(20, 70), [12], arc(30, -60), [400], arc(12, 170), [200]],
+  "corners a little after the start": [[15], arc(20, 70), [60], arc(30, -40), [15], arc(20, 60), [300]],
+  // Each second corner is told apart from its first, or shares its phrase, by a fraction of a second.
+  "corners in pairs": [
+    [200], arc(154, 24), [26], arc(23, -66), [200], arc(96, -29), [86], arc(19, 78),
+    [200], arc(100, -20), [34], arc(35, 75), [200], arc(130, -21), [32], arc(70, 80), [150],
+  ],
 };
 
 const OUT = [[400], arc(60, 70), [150], arc(20, -90), [250], arc(45, 60), [300]];
@@ -98,44 +107,139 @@ function describe(points) {
   }));
 }
 
-/** A drive at 10 ticks a second. Each tick's `busy` lasts as long as the phrase text says. */
-function driveLog(name, road, points, { noise = 0, alter = (fix) => fix } = {}) {
+/**
+ * Crests from the heights of real ground along and beside a road, the last of
+ * them turned off by the driver. Heights are unknown for `gap` metres at each end.
+ */
+function crestLog(name, { points, z, left, right }, { back = false, gap = 0 } = {}) {
+  const turned = (list) => (back ? [...list].reverse() : list);
+  const path = buildPath(turned(points));
+  const [along, ...sides] = (back ? [z, right, left] : [z, left, right]).map(turned);
+  const heightAt = (heights, s) => {
+    const at = Math.min(heights.length - 1.001, (s / path.length) * (heights.length - 1));
+    const i = Math.floor(at);
+    return roundTo(heights[i] + (heights[i + 1] - heights[i]) * (at - i), 2);
+  };
+  const isKnown = (s) => s >= gap && s <= path.length - gap;
+  const heights = heightPoints(path).map((_, i) => (isKnown(i * 10) ? heightAt(along, i * 10) : null));
+  const found = findCrests(path, heights);
+  const askedBeside = pointsBeside(path, found);
+  const heightsBeside = askedBeside.map((point, i) => {
+    const [{ s }] = placesNear(path, point, 10).sort((a, b) => a.lateral - b.lateral);
+    return heightAt(sides[Math.floor(i / 9) % 2], s);
+  });
+  const crests = confirmCrests(found, heightsBeside);
+  const corners = applyReviews(findCorners(path), []);
+  const list = (notes) =>
+    notes.map((note) => ({ id: note.id, crest: note.crest ?? null, note: noteFor(note, "numeric") }));
+  const review = crests.length ? makeReview(crests.at(-1), { muted: true }) : null;
+  const plain = (crest) => ({ ...crest, at: roundPoint(crest.at) });
+  return {
+    name,
+    points: turned(points),
+    heights,
+    found: found.map(plain),
+    askedBeside: askedBeside.map(roundPoint),
+    heightsBeside,
+    crests: crests.map(plain),
+    notes: list(joinCrests(corners, reviewCrests(crests, []))),
+    review: review && { ...review, at: roundPoint(review.at) },
+    notesReviewed: review && list(joinCrests(corners, reviewCrests(crests, [review]))),
+  };
+}
+
+/** Made-up ground: hills that are no crests, as they are too high along the road or beside it, and one that is. */
+function hills() {
+  const points = Array.from({ length: 151 }, (_, i) => travel([-121.06, 39.22], 0, i * 10));
+  const climb = (i, slope, n) => slope * (200 - Math.min(200, Math.abs(i * 10 - 300 - 450 * n)));
+  const line = (...slopes) => points.map((_, i) => slopes.reduce((sum, slope, n) => sum + climb(i, slope, n), 0));
+  return { points, z: line(0.1, 0.05, 0.05), left: line(0.1, 0.1, 0.05), right: line(0.1, 0.05, 0.05) };
+}
+
+const crestAt = (s) => ({ id: `crest${s}`, kind: "crest", entry: s, exit: s });
+
+/**
+ * A drive at 10 ticks a second. The voice is busy as long as each phrase takes,
+ * or always if it is `stuck`. The car waits `stop.seconds` at `stop.s`, and other traffic
+ * may `cap` its speed. From `detour.from` to `detour.to` it is beside the route, and then
+ * at `detour.back`.
+ */
+function driveLog(
+  name, road, points, { noise = 0, alter = (fix) => fix, crests, stop, cap, detour, stuck = false } = {},
+) {
   const path = buildPath(points);
-  const route = { name, kind: "demo", path, duration: null, corners: applyReviews(findCorners(path), []) };
+  const corners = applyReviews(findCorners(path), []);
+  const route = { name, kind: "demo", path, duration: null, corners, crests: crests?.map(crestAt) };
   const car = new SimCar(route, { noise, seed: 7 });
   const drive = new Drive(route);
   const fixes = [];
   const calls = [];
   const statuses = [];
+  const next = [];
+  const busy = []; // [first, last] tick of each time the voice is busy, in seconds
+  let quietAt = 0;
+  let truth = car.step(0.1);
+  let waited = 0; // ticks
+  let isBack = false;
   for (let tick = 0; tick < 10_000; tick += 1) {
     const time = tick / 10;
-    const truth = car.step(0.1);
+    if (stop && truth.s >= stop.s && waited < stop.seconds * 10) {
+      waited += 1;
+      car.speed = 0;
+      truth.speed = 0;
+    } else if (tick) {
+      const most = cap?.(truth.s, time) ?? Infinity;
+      car.speed = Math.min(car.speed, most);
+      truth = most > 0 ? car.step(0.1) : { ...truth, speed: 0 };
+    }
+    if (detour && !isBack && truth.s >= detour.to) {
+      isBack = true;
+      car.s = detour.back;
+      truth = car.step(0);
+    }
+    const isAside = detour && !isBack && truth.s >= detour.from;
     let fix = null;
     if (tick % 10 === 0) {
-      const raw = alter({ ...truth.fix, time }, truth.s);
+      const point = isAside ? travel(truth.fix.point, 90, 400) : truth.fix.point;
+      const raw = alter({ ...truth.fix, point, time, speed: truth.speed }, truth.s);
       if (raw) {
         fix = { ...raw, point: roundPoint(raw.point), speed: roundTo(raw.speed, 2), heading: roundTo(raw.heading, 1) };
         fixes.push(fix);
       }
     }
-    const view = drive.step({ time, fix });
-    if (view.say) calls.push({ time, s: Math.round(view.s), text: view.say.text });
+    const isBusy = stuck || time < quietAt;
+    if (isBusy && busy.at(-1)?.[1] === (tick - 1) / 10) busy.at(-1)[1] = time;
+    else if (isBusy) busy.push([time, time]);
+    const view = drive.step({ time, fix, busy: isBusy });
+    if (view.say) {
+      calls.push({ time, s: Math.round(view.s), text: view.say.text });
+      quietAt = time + speechSeconds(view.say.text);
+    }
     if (view.status !== statuses.at(-1)?.status) statuses.push({ time, status: view.status });
+    if (tick % 100 === 0 && view.next.length) {
+      const corners = view.next.map(({ corner, distance, crest, called }) => (
+        { id: corner.id, distance: Math.round(distance), crest: roundTo(crest, 0), called }));
+      next.push({ time, corners });
+    }
     if (view.status === "finished" || truth.finished) break;
   }
-  return { name, road, fixes, calls, statuses };
+  return { name, road, crests: crests ?? [], fixes, busy, calls, statuses, next };
 }
 
 export function vectors() {
   const demo = demoPoints().map(roundPoint);
   const faulty = Object.entries(FAULTY).map(([name, points]) => [name, points.map(roundPoint)]);
   const [[messyName, messy], , [thereName, there]] = faulty;
+  const startName = "corners at the start line";
+  const start = roadPoints(ROADS[startName]).map(roundPoint);
+  const [soonName, pairsName] = ["corners a little after the start", "corners in pairs"];
+  const [soon, pairs] = [soonName, pairsName].map((name) => roadPoints(ROADS[name]).map(roundPoint));
   const silent = (fix) => ({ ...fix, speed: null, heading: null });
   const bend = findCorners(buildPath(demo))[0];
   const review = makeReview(bend, { grade: 1, shape: null, remark: "gravel" });
   return {
     about:
-      "10 ticks per second from time 0; each fix is delivered on the tick matching its time; busy is always false. A drive's road is the one of that name under corners.",
+      "Drives: 10 ticks per second from time 0; each fix is delivered on the tick matching its time; the voice is busy from the first to the last tick of each pair; next is the corners shown, every 10 s; crests are where they are along the road, which is the one of that name under corners. Crests: heights are at heightPoints and heightsBeside at askedBeside.",
     corners: [
       ...Object.entries(ROADS).map(([name, segments]) => {
         const points = roadPoints(segments).map(roundPoint);
@@ -153,6 +257,13 @@ export function vectors() {
       review,
       note: noteFor(applyReviews(findCorners(buildPath(demo)), [review])[0], "numeric"),
     },
+    crests: [
+      ...Object.entries(GROUND).map(([name, ground]) => crestLog(name, ground)),
+      ...Object.entries(GROUND)
+        .slice(0, 2)
+        .map(([name, ground]) => crestLog(`${name}, the other way, unknown at the ends`, ground, { back: true, gap: 60 })),
+      crestLog("made-up hills, two of them too high", hills()),
+    ],
     drives: [
       driveLog("clean", "demo stage", demo),
       driveLog("noisy, with a tunnel", "demo stage", demo, {
@@ -165,6 +276,23 @@ export function vectors() {
       driveLog("noisy, on a messy road", messyName, messy, { noise: 4 }),
       driveLog("no speed or heading, on a messy road", messyName, messy, { noise: 3, alter: silent }),
       driveLog("noisy, out and back", thereName, there, { noise: 4 }),
+      driveLog("from the start line", startName, start),
+      driveLog("GPS gone for 6 s at a time", messyName, messy, {
+        noise: 3,
+        alter: (fix) => (fix.time % 20 > 14 ? null : fix),
+      }),
+      driveLog("waits before a corner, and is told again", messyName, messy, { stop: { s: 450, seconds: 20 } }),
+      driveLog("a stuck voice, from the start line", startName, start, { stuck: true }),
+      driveLog("a little after the start", soonName, soon),
+      driveLog("corners in pairs", pairsName, pairs),
+      driveLog("behind a slow car", pairsName, pairs, { cap: () => 13 }),
+      driveLog("in a queue that stops and goes", messyName, messy, {
+        cap: (s, time) => (s > 360 ? Infinity : time % 12 < 7 ? 5 : 0),
+      }),
+      driveLog("GPS gone for 9 s at a time", messyName, messy, { alter: (fix) => (fix.time % 26 > 17 ? null : fix) }),
+      driveLog("rejoins the route further back", messyName, messy, { detour: { from: 700, to: 850, back: 350 } }),
+      // Alone, hiding a corner, in one, in one and hiding the next.
+      driveLog("over crests", "demo stage", demo, { crests: [800, 1090, 1700, 2580, 3010, 3465] }),
     ],
   };
 }

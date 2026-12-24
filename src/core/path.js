@@ -10,6 +10,7 @@ const OVERSHOOT = 15; // metres
 const REVERSAL = 150; // degrees
 
 const SAME_PLACE = 15; // metres along the path
+const TIE = 1e-6; // metres: this close is the same distance, which each engine rounds its own way
 
 /** A polyline measured by `s`, the distance in metres from its start. */
 export function buildPath(rawPoints) {
@@ -103,7 +104,7 @@ export function placesNear(path, point, reach) {
   return feet.filter((foot, i) => {
     const [before, after] = [feet[i - 1], feet[i + 1]];
     if (foot.lateral > reach) return false;
-    if (yields(foot, before) && before.lateral < foot.lateral) return false;
-    return !(yields(foot, after) && after.lateral <= foot.lateral);
+    if (yields(foot, before) && before.lateral < foot.lateral - TIE) return false;
+    return !(yields(foot, after) && after.lateral < foot.lateral - TIE);
   });
 }

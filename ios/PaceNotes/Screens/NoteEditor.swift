@@ -5,57 +5,102 @@ import SwiftUI
 struct NoteEditor: View {
     private static let remarks = ["crest", "bump", "narrow", "don’t cut", "junction"]
 
-    @State var id: String
+    @Binding var id: String
     let ids: [String]
+    /// Beside the list, where there is nothing to close.
+    var isPane = false
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.verticalSizeClass) private var height
+    @Environment(\.room) private var room
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var remark = ""
+    @FocusState private var isTyping: Bool
+
+    /// A small phone on its side.
+    private var isShort: Bool { room.isWide && !room.isBig }
+
+    /// Beside the drawings, not the title: very large text needs its room, and beside the list it lies under the
+    /// navigation bar, which would take the touches.
+    private var hasLowArrows: Bool { isPane || typeSize.isAccessibilitySize }
 
     var body: some View {
         if let corner = model.corners.first(where: { $0.id == id }) {
+            // With very large text all of it scrolls, but for Done.
+            let isLarge = typeSize.isAccessibilitySize
             VStack(spacing: 16) {
-                header(corner)
-                if height == .compact {
+                if !isLarge { header(corner) }
+                if isShort {
                     HStack(alignment: .top, spacing: 16) {
-                        VStack(spacing: 8) { drawings(corner) }.containerRelativeFrame(.horizontal) { w, _ in w / 3 }
+                        if !isTyping {
+                            VStack(spacing: 8) { drawings(corner) }.containerRelativeFrame(.horizontal) { w, _ in w / 3 }
+                        }
                         ScrollView { fields(corner) }
                     }
                 } else {
                     ScrollView {
                         VStack(spacing: 16) {
-                            HStack(spacing: 8) { drawings(corner) }
+                            if isLarge { header(corner) }
+                            arrows(around: HStack(spacing: 8) { drawings(corner) }, if: hasLowArrows)
                             fields(corner)
+                            if isPane || isLarge { reset(corner) }
                         }
                     }
+                    .scrollBounceBehavior(.basedOnSize)
                 }
-                ButtonPair {
-                    Button("Reset to map") {
-                        model.resetNote(id)
-                        remark = ""
+                if !isPane && !isTyping { // the keyboard leaves no room for these
+                    HStack(spacing: 10) {
+                        if !isLarge { reset(corner) }
+                        Button("Done") { dismiss() }.buttonStyle(.main)
                     }
-                    .buttonStyle(.quiet)
-                    .disabled(!corner.reviewed)
-                    Button("Done") { dismiss() }.buttonStyle(.main)
                 }
             }
-            .padding(16)
+            .contentMargins(.bottom, 16, for: .scrollContent) // keeps all of the remark's box above the keyboard
+            .padding(isPane ? [.top, .horizontal] : .all, 16)
             .presentationBackground(Color.card)
             .onChange(of: id, initial: true) { remark = corner.remark ?? "" }
         }
     }
 
+    private func reset(_ corner: Corner) -> some View {
+        Button("Reset to map") {
+            model.resetNote(id)
+            if let crest = crest(in: corner) { model.setCalled(crest, true) }
+            remark = ""
+        }
+        .buttonStyle(.quiet)
+        .disabled(!corner.reviewed && crest(in: corner)?.muted != true)
+    }
+
+    /// Turned off, it is no longer part of the note, but it is still there.
+    private func crest(in corner: Corner) -> Crest? {
+        guard let route = model.plan?.route, corner.entry <= corner.exit else { return nil }
+        return model.corrected(route).crests.first { (corner.entry...corner.exit).contains($0.entry) }
+    }
+
     private func header(_ corner: Corner) -> some View {
-        HStack {
-            step(-1, "chevron.left", "Previous corner")
-            VStack(spacing: 2) {
-                Text(corner.line(model.preferences.wording)).font(.title2.bold())
-                Text("\(milesText(corner.entry)) from the start").font(.subheadline).foregroundStyle(Color.soft)
+        let title = VStack(spacing: 2) {
+            Text(corner.line(model.preferences.wording)).font(.title2.bold())
+            Text("\((ids.firstIndex(of: id) ?? 0) + 1) of \(ids.count), \(roadText(corner.entry)) from the start")
+                .font(.subheadline)
+                .foregroundStyle(Color.soft)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1) // or nothing else would be in view
+        return arrows(around: title, if: !hasLowArrows)
+    }
+
+    @ViewBuilder
+    private func arrows(around content: some View, if isHere: Bool) -> some View {
+        if isHere {
+            HStack {
+                step(-1, "chevron.left", "Previous corner")
+                content
+                step(1, "chevron.right", "Next corner")
             }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            step(1, "chevron.right", "Next corner")
+        } else {
+            content
         }
     }
 
@@ -71,24 +116,33 @@ struct NoteEditor: View {
     @ViewBuilder
     private func drawings(_ corner: Corner) -> some View {
         if let path = model.plan?.route.path {
-            tile("The road", Sign(corner, on: path), Color(0xE3E3E8))
+            tile("The road", Sign(corner, on: path), .fill).foregroundStyle(Color.ink)
         }
-        tile("Your note", Sign(corner), .grade(corner.tightGrade))
+        Button { model.hear([corner]) } label: {
+            tile("Your note", Sign(corner), .grade(corner.tightGrade)).foregroundStyle(Color.coal)
+                .overlay(alignment: .topTrailing) {
+                    Image(systemName: "speaker.wave.2.fill")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Color.coal)
+                        .padding(10)
+                }
+        }
+        .buttonStyle(.pressed)
+        .accessibilityLabel("Hear your note")
     }
 
     private func tile(_ caption: String, _ sign: Sign, _ color: Color) -> some View {
         VStack(spacing: 0) {
-            CornerSign(sign).frame(width: 96, height: 96)
+            CornerSign(sign).frame(width: isPane ? 72 : 96, height: isPane ? 72 : 96)
             Text(caption).font(.footnote)
         }
         .padding(8)
         .frame(maxWidth: .infinity)
-        .foregroundStyle(Color.coal)
         .background(color, in: .rect(cornerRadius: 12))
     }
 
     private func fields(_ corner: Corner) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: isShort ? 12 : 16) { // so that what is further down peeps out
             Picker("Direction", selection: value(corner, \.dir)) {
                 Text("Left").tag(Direction.left)
                 Text("Right").tag(Direction.right)
@@ -111,7 +165,8 @@ struct NoteEditor: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 caption("Remark, said after the note")
-                TextField("None", text: $remark)
+                TextField("None", text: $remark, prompt: Text("None").foregroundStyle(Color.soft))
+                    .focused($isTyping)
                     .submitLabel(.done)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 48)
@@ -138,6 +193,11 @@ struct NoteEditor: View {
             Toggle("Call this corner", isOn: Binding(
                 get: { !corner.muted }, set: { on in change(corner) { $0.muted = !on } }))
             .tint(.green)
+            if let crest = crest(in: corner) {
+                Toggle("Call its crest", isOn: Binding(get: { !crest.muted }, set: { model.setCalled(crest, $0) }))
+                    .tint(.green)
+                    .disabled(corner.muted)
+            }
         }
         .padding(2) // room for the chosen grade's outline
     }
@@ -153,6 +213,7 @@ struct NoteEditor: View {
                 $0.grade = grade
                 if grade > 2 { $0.shape = nil }
             }
+            if let corner = model.corners.first(where: { $0.id == id }) { model.hear([corner]) }
         } label: {
             Text("\(grade)")
                 .font(.system(size: 20, weight: .heavy))

@@ -7,7 +7,11 @@ geometry into rally-style pace notes, and speaks each one early enough to be use
 route points ─► path ─► corners ─► reviews ─► (fixed for the drive)
                                                  │
 GPS fix ─► tracker (where am I on the path?) ─► caller (what to say now?) ─► voice + HUD
+                                                 ▲
+                                   pace (when will the car be where?)
 ```
+
+Crests join the corners if the heights of the road are known. Only the iPhone app asks for them.
 
 ## Rules
 
@@ -41,9 +45,13 @@ Corner  = {
   at: [lng,lat], heading,  // of the apex
   // added by applyReviews:
   reviewed: boolean, muted: boolean, remark: null | string,
+  // added by joinCrests:
+  crest: null | metres,    // along the path, of the crest in the corner, or of the one that hides it
 }
 
-Route   = { name, kind: "destination" | "loop" | "demo", path: Path, corners: Corner[], duration /* s */ }
+Crest   = { id: "crest3", kind: "crest", entry, exit /* the same place */, at, heading, muted /* by reviewCrests */ }
+
+Route   = { name, kind: "destination" | "loop" | "demo", path: Path, corners: Corner[], crests?: Crest[], duration /* s */ }
 
 Fix     = { point, accuracy /* m */, speed /* m/s or null */, heading /* deg or null */, time /* s */ }
 ```
@@ -55,29 +63,70 @@ Fix     = { point, accuracy /* m */, speed /* m/s or null */, heading /* deg or 
 | `geo.js` | `rad deg clamp turnBetween offset distance heading travel` |
 | `path.js` | `buildPath(points)` (merges points under 2 m apart, cuts small overshoots), `pointAt(path, s)`, `slice(path, from, to)`, `placesNear(path, point, reach)` |
 | `corners.js` | `findCorners(path)`, `gradeForRadius(r)`, `GRADE_RADII` |
-| `notes.js` | `noteFor(corner, wording, { brief })`, `phraseFor(corners, wording)`, `speechSeconds(text)`, `WORDINGS = ["numeric","descriptive"]` |
-| `reviews.js` | `makeReview(corner, changes)`, `applyReviews(corners, reviews)`, `putReview(reviews, review)`, `removeReview(reviews, corner)`, `reviewFor(reviews, corner)` |
+| `crests.js` | `heightPoints(path)`, `findCrests(path, heights)`, `pointsBeside(path, crests)`, `confirmCrests(crests, heights)`, `joinCrests(corners, crests)` |
+| `notes.js` | `noteFor(note, wording, { brief })`, `phraseFor(notes, wording, { brief })`, `hasCrest(corner)`, `roundMetres(metres)`, `speechSeconds(text)`, `WORDINGS = ["numeric","descriptive"]` |
+| `reviews.js` | `makeReview(corner, changes)`, `applyReviews(corners, reviews)`, `reviewCrests(crests, reviews)`, `putReview(reviews, review)`, `removeReview(reviews, corner)`, `reviewFor(reviews, corner)` |
+| `pace.js` | `class Pace`: predicts how the car will move along the road ahead |
 | `caller.js` | `class Caller` |
 | `tracker.js` | `class Tracker` |
 | `drive.js` | `class Drive` ties tracker and caller together, plus trip stats |
 | `planner.js` | `curviness(route)`, `retraced(path)`, `pickRoute(routes, preferWinding)`, `loopWaypoints(...)`, `rankLoops(routes, { min, max })` |
 | `legs.js` | `joinLegs(legs)`: separately planned legs as one line, with every U-turn cut out |
-| `sim.js` | `class SimCar(route)`: a simulated car that emits fixes |
+| `sim.js` | `class SimCar(route)`: a simulated car that emits fixes, driving as `Pace` expects |
 | `demo-stage.js` | `demoPoints()` |
+
+A *note* below is a corner or a crest. Distances along the road are always rounded by
+`roundMetres`, spoken or shown: to 10 m up to 100 m, then to 50 m.
+
+### Pace
+
+The one model of how a car moves: this driver's cruising speed, comfortable cornering, gentle
+braking in proportion to it, and speeding up again. `learn` corrects the first two from the drive
+itself. The caller times notes by it, `Drive` moves the car along it between fixes and for 6 s
+without any, and the demo car drives by it. Nothing it says may be shown or spoken as a speed.
+
+`learn({ s, speed, time })`; `ahead(notes, s, speed) → [{ note, entry, seen, slowing }]` in seconds from
+now; `slowingFor(s, speed) → Corner | null`; `after(seconds, s, speed) → { s, speed }`;
+`limits(from, to) → [m/s]` every 5 m.
 
 ### Caller
 
-`new Caller(corners, wording)`; `step({ s, speed, time, busy }) → null | { text, corners }`;
-`status(id) → "pending" | "called" | "missed"`; `rewind(s)` makes corners with entry beyond `s`
-pending again.
+`new Caller(notes, wording, { seconds })`, with notes from `joinCrests` and `seconds(text)` the time
+the voice takes, if known; `step({ s, speed, time, busy }) → null | { text, corners }`;
+`open({ time, busy })` says the corners in the first 110 m while the car still waits at the start: on a
+loop it is only placed on the route after 20 to 100 m. `status(id) → "pending" | "called" | "missed"`;
+`rewind(s, time)` makes notes beyond `s` pending again, but for those only just heard.
+`corners` never holds a crest, and no crest is counted as called.
 
-Timing is physical rather than a table of lead times. The phrase must *finish* with enough
-road left to react and slow comfortably: start at
-`entry - reaction·v - braking(v → √(a·radius)) - v·speechSeconds(text)`.
-If the next corner would need calling before this phrase ends, chain it into the
-same phrase (at most 3 corners). If a full note no longer fits before the entry, use the
-brief form; if even that is too late, mark it missed and move on: never speak about a corner
-the car is already in. `busy` (voice still talking) defers the call. Muted corners are skipped.
+A phrase must *end* 1.2 s before the car will start slowing for its corner, going by `Pace`: not by a
+table of lead times, nor by the speed the car happens to have now. If the next corner would need
+calling before this phrase ends, it shares the phrase (at most 3 corners). So does one that the road
+runs straight into, or that the same crest hides, if its own call would come before the car is a second
+into the corner in front: heard then, it sounds like that corner. A full note that no longer fits
+before the entry gives way to the brief form, without crests;
+if even that is too late the corner is marked missed: never speak about a corner the car is already
+in. If the car turns out to be further back, the corner is open again. Muted ones are skipped.
+
+- **Again.** A corner that needs slowing for is called again if its note would be over 9 s old by then,
+  as after a stop or behind a truck. The next time that takes 18 s, then 36 s, or in a queue one corner
+  would sound like five.
+- **One at a time.** While the car slows for one corner, no other tight one (1 to 3) is named, unless the
+  road runs straight from one into the other.
+- **A stuck voice.** `busy` defers a call, but only for twice the time the last phrase takes, and 2 s, or
+  for 4 s at the start. Then the voice is taken to be stuck and is given the next call, so it must drop
+  whatever it still holds.
+
+### Crests
+
+A crest is where the road drops from a driver's sight. `findCrests` finds likely ones from the ground's
+height every 10 m; `confirmCrests` keeps those that also show 4 m to the left and right, at 18 points
+each (`pointsBeside`). So most of a route needs one line of heights, not three. Unknown heights are
+null and cost only the crests near them; bridges and tunnels are steeper than any road and are left out.
+The same crests are found in both directions.
+
+`joinCrests` puts them among the corners. They are called in the order of the road, with the words used
+between corners: "left 4 over crest" if it is in the corner, else "crest into left 4", "crest, 100, right 1",
+"left 4 into crest". Every corner up to 120 m behind a crest is told before the crest.
 
 ### Tracker
 
@@ -92,14 +141,15 @@ distant hypotheses are both credible: silence beats a confident wrong call.
 
 ### Drive
 
-`new Drive(route, { wording })`; `step({ time, fix?, busy? }) → View`. Called ~10×/s, with `fix` only
-when a new one arrived; position is dead-reckoned briefly in between.
+`new Drive(route, { wording, seconds })`; `step({ time, fix?, busy? }) → View`. Called ~10×/s, with `fix`
+only when a new one arrived; between fixes the car goes on as `Pace` predicts, for up to 6 s.
 
 ```js
 View = {
   status: "waiting" | "weak-gps" | "locating" | "on" | "off" | "wrong-way" | "finished",
   s, speed, point, heading,
-  next: [{ corner, distance, called }],      // up to 4 ahead, nearest first; distance to entry; 0 while in it
+  next: [{ corner, distance, crest, called }], // up to 4 corners ahead, nearest first; distance to entry, 0 while in it;
+                                             // crest: null | metres to one before or in the corner, if still ahead
   say: null | { text, corners },
   stats: { distance, time, topSpeed, called },
 }
@@ -150,7 +200,9 @@ there is a token). The demo always uses `stage-map.js`.
 ## The iPhone app
 
 `ios/PaceNotesCore` is `src/core/` in Swift, file for file, and must give the same answers.
-`spec/vectors.json` holds them: corners, notes, a review, and whole drives. After an intended
+`spec/vectors.json` holds them: corners, notes, a review, crests from real heights and over made-up
+hills, and whole drives, among them one without GPS at times, one with a stop, one with a stuck voice,
+one over crests, one in a queue, one behind a slow car and one that leaves the route. After an intended
 engine change, run `npm run vectors`, review the diff, and change both engines together.
 
 `ios/PaceNotes` is the app. Its look and wording are specified in `ios-design.md`.

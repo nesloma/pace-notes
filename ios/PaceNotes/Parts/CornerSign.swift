@@ -34,27 +34,61 @@ private extension Sign.Spot {
     var point: CGPoint { CGPoint(x: x, y: y) }
 }
 
-/// The six grades explained.
-struct GradeScale: View {
+/// A note's sign in a list: the corner on its colour, or a crest's mark. A crest has no grade, so no colour.
+struct NoteSign: View {
+    let note: any Note
+    let size: CGFloat
+
     var body: some View {
-        VStack(spacing: 4) {
+        Group {
+            if let corner = note as? Corner {
+                CornerSign(corner).foregroundStyle(Color.coal).background(corner.color, ignoresSafeAreaEdges: [])
+            } else {
+                CrestMark().padding(size / 10).accessibilityHidden(true)
+            }
+        }
+        .frame(width: size, height: size)
+        .opacity(note.muted ? 0.35 : 1)
+    }
+}
+
+/// The six grades. Touch one to hear it called.
+struct GradeScale: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 6) {
             HStack(spacing: 4) {
                 ForEach(1...6, id: \.self) { grade in
-                    VStack(spacing: 0) {
-                        CornerSign(.example(grade: grade)).frame(width: 52, height: 52)
-                        Text("\(grade)").font(.system(size: 24, weight: .heavy))
+                    let corner = Corner.example(grade: grade)
+                    Button { model.hear([corner]) } label: {
+                        VStack(spacing: 0) {
+                            CornerSign(corner).aspectRatio(1, contentMode: .fit).frame(maxWidth: 52)
+                            Text("\(grade)").font(.system(size: 24, weight: .heavy))
+                        }
+                        .padding(.top, 6)
+                        .padding(.bottom, 8)
+                        .frame(maxWidth: .infinity)
+                        .foregroundStyle(Color.coal)
+                        .background(Color.grade(grade), in: .rect(cornerRadius: 6))
                     }
-                    .padding(.top, 6)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: .infinity)
-                    .foregroundStyle(Color.coal)
-                    .background(Color.grade(grade), in: .rect(cornerRadius: 6))
+                    .buttonStyle(.pressed)
+                    .accessibilityLabel("Grade \(grade), “\(corner.line(model.preferences.wording))”")
+                    .accessibilityHint("Says it")
                 }
             }
-            GradeEnds()
+            HStack {
+                Text("Tightest")
+                Spacer()
+                Label("Touch to hear", systemImage: "speaker.wave.2.fill")
+                Spacer()
+                Text("Gentlest")
+            }
+            .font(.footnote)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .foregroundStyle(Color.soft)
+            .accessibilityHidden(true)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Corners are graded 1 to 6. 1 is the tightest, 6 the gentlest.")
     }
 }
 
@@ -66,6 +100,7 @@ struct GradeEnds: View {
             Text("Gentlest")
         }
         .font(.footnote)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(Color.soft)
     }
 }

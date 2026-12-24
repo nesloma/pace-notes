@@ -1,3 +1,5 @@
+import { roundMetres } from "../core/notes.js";
+
 // The only place metres become miles and m/s become mph.
 const METRES_PER_MILE = 1609.344;
 
@@ -24,10 +26,11 @@ export function clock(seconds) {
   return h ? `${h}:${pad(m)}:${pad(total % 60)}` : `${m}:${pad(total % 60)}`;
 }
 
-/** Distance to a corner, in rally metres. Coarse, so the digits do not flicker. */
+/** Distance to a corner, in rally metres. Rounded as the voice does, so the digits do not flicker. */
 export function cornerDistance(metres) {
-  if (metres >= 1000) return { value: (metres / 1000).toFixed(1), unit: "km" };
-  return { value: String(Math.round(metres / 10) * 10), unit: "m" };
+  const rounded = roundMetres(metres);
+  if (rounded >= 1000) return { value: (metres / 1000).toFixed(1), unit: "km" };
+  return { value: String(rounded), unit: "m" };
 }
 
 export const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;

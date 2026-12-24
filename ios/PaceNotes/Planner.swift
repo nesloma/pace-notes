@@ -7,6 +7,8 @@ struct Plan {
         let id: Int
         var label: String
         var route: Route
+        /// Metres above the sea, every 10 m along the route, nil where not known. Empty until they are.
+        var heights: [Double?] = []
     }
 
     var title: String
@@ -14,7 +16,8 @@ struct Plan {
     var options: [Option]
     var selected: Int
 
-    var route: Route { options[selected].route }
+    var option: Option { options[selected] }
+    var route: Route { option.route }
 }
 
 /// Roughly how long a loop to look for.

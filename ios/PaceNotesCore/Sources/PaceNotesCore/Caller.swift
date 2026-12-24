@@ -1,131 +1,220 @@
 import Foundation
 
-// These describe an unhurried driver and exist only to time speech. They are
-// not advice, and nothing derived from them may be shown or spoken as a speed.
 private let reaction = 1.2 // seconds between hearing a note and acting on it
-private let comfortableBraking = 3.0 // m/s²
-private let comfortableLateral = 3.5 // m/s²
+private let settle = 1.0 // seconds before a corner by which to be ready even if there is no slowing to do
+private let slack = 0.25 // seconds: start this early, as no prediction is exact...
+private let slackIfNext = 2.0 // ...and this early if no other corner comes first
+private let linkWithin = 1.0 // seconds: a shorter silence than this is not worth breaking a phrase for
+private let turningIn = 1.0 // seconds from the start of a corner in which to hear of another is confusing
+private let pause = 0.5 // seconds: gap between phrases, and time for a voice to report busy
+private let tooSoon = 7.0 // seconds before a corner at which its note need not come yet
+private let fades = 9.0 // seconds after which a note is worth hearing again; twice as many after each time
+private let atTheStart = 110.0 // metres; a corner this near cannot wait until the car's place is known
 private let minTalkingSpeed = 2.0 // m/s; below this the car is parked or in a queue
+private let stuckAfter = 2.0 // seconds that a voice may be busy beyond twice the time its phrase takes
+
+private let tight = 3 // the gentlest grade that counts as tight
 
 private let maxChain = 3 // corners in one phrase
-private let lookahead = 2 * maxChain // corners considered when deciding how early to start
-private let linkWithin = 2.0 // seconds: a shorter silence is not worth breaking a phrase for
-private let slack = 1.0 // seconds: start this early so that speeding up does not cost the full note
-private let pause = 0.5 // seconds: gap between phrases, and time for a voice to report busy
+private let lookahead = 2 * maxChain // notes considered when deciding how early to start
 
 public struct Call: Equatable, Sendable {
     public var text: String
+    /// Never a crest, so it is empty for a crest on its own.
     public var corners: [Corner]
 }
 
-/// Decides what to say and when. Each unmuted corner is called once or marked missed.
+/// Decides what to say and when. Each unmuted corner is called once or marked
+/// missed. One that needs slowing down for is called again if its note has faded.
 struct Caller {
     enum Status { case pending, called, missed }
 
     let wording: Wording
-    let corners: [Corner]
+    let seconds: (String) -> Double
+    let notes: [any Note]
+    var pace: Pace
     private var states: [Status]
-    private var next = 0 // everything before this has been called or missed
+    private var heard: [String: (end: Double, times: Int)] = [:] // when a note was last over, how often said
+    private var next = 0 // everything before this is behind the car
     private var lastCall: Double? // time of the last phrase
+    private var patience: Double? // time from which a voice that is still busy must be stuck
 
-    init(_ corners: [Corner], _ wording: Wording) {
+    /// `notes` are corners and crests in the order of the road (see joinCrests).
+    /// `seconds` tells how long the voice takes to say a text.
+    init(_ notes: [any Note], _ wording: Wording, seconds: @escaping (String) -> Double = speechSeconds) {
         self.wording = wording
-        self.corners = corners.filter { !$0.muted }
-        states = self.corners.map { _ in .pending }
+        self.seconds = seconds
+        pace = Pace(notes.compactMap { $0 as? Corner })
+        self.notes = notes.filter { !$0.muted }
+        states = self.notes.map { _ in .pending }
     }
+
+    /// How many different corners have been called.
+    var called: Int { notes.filter { !isCrest($0) && heard[$0.id] != nil }.count }
 
     /// Muted corners stay pending: they are never called and never missed.
     func status(_ id: String) -> Status {
-        corners.firstIndex { $0.id == id }.map { states[$0] } ?? .pending
+        notes.firstIndex { $0.id == id }.map { states[$0] } ?? .pending
     }
 
-    /// Makes every corner that starts beyond `s` callable again.
-    mutating func rewind(_ s: Double) {
-        for (i, corner) in corners.enumerated() where corner.entry > s {
-            states[i] = .pending
-            next = min(next, i)
-        }
+    /// Makes every corner that starts beyond `s` callable again, unless the driver has only just heard it.
+    mutating func rewind(_ s: Double, _ time: Double) {
+        for (i, note) in notes.enumerated() where note.entry > s && !isFresh(note, time) { states[i] = .pending }
+    }
+
+    /// Corners passed before the car could be placed on the route: said once, before it sets off.
+    mutating func open(time: Double, busy: Bool) -> Call? {
+        let near = Array(notes.filter { $0.entry < atTheStart }.prefix(maxChain))
+        if isSpeaking(busy, time) || next > 0 || near.isEmpty || states[0] != .pending { return nil }
+        return call(near, phraseFor(near, wording), time)
     }
 
     mutating func step(s: Double, speed: Double, time: Double, busy: Bool) -> Call? {
-        while next < corners.count && corners[next].entry <= s { settle(1, .missed) }
-        let sinceCall = lastCall.map { time - $0 } ?? .infinity
-        let justSpoke = sinceCall >= 0 && sinceCall < pause
-        if busy || justSpoke || !(speed >= minTalkingSpeed) { return nil }
+        moveTo(s)
+        if isSpeaking(busy, time) || !(speed >= minTalkingSpeed) { return nil }
 
-        while next < corners.count {
-            let ahead = Array(corners[next...].prefix(lookahead))
-            let chain = chainLength(ahead, s, speed)
-            if s < startPoint(ahead, chain, speed) { return nil }
+        let front = pace.slowingFor(s, speed)
+        var ahead = unsaid(s, speed, time)
+        while !ahead.isEmpty {
+            let chain = chainLength(ahead)
+            if startIn(ahead, chain) > slack(ahead, chain) { return nil }
+            if wouldMislead(ahead.prefix(chain), front) { return nil }
 
-            if let call = bestFit(Array(ahead.prefix(chain)), s, speed) {
-                settle(call.corners.count, .called)
-                lastCall = time
-                return call
-            }
-            settle(1, .missed) // too late even for the brief form
+            if let fit = bestFit(ahead.prefix(chain)) { return call(fit.notes, fit.text, time) }
+            // Too late even for the brief form.
+            let i = index(ahead.removeFirst().note)
+            if states[i] == .pending { states[i] = .missed }
         }
         return nil
     }
 
-    private mutating func settle(_ count: Int, _ status: Status) {
-        for i in next..<(next + count) { states[i] = status }
-        next += count
+    /// The car may turn out not to have come as far as it was thought to be.
+    private mutating func moveTo(_ s: Double) {
+        while next > 0 && notes[next - 1].entry > s {
+            next -= 1
+            if states[next] == .missed { states[next] = .pending }
+        }
+        while next < notes.count && notes[next].entry <= s {
+            if states[next] == .pending { states[next] = .missed }
+            next += 1
+        }
     }
 
-    /// Metres covered while saying the corners' full notes.
-    private func speechRoad(_ corners: [Corner], _ speed: Double) -> Double {
-        speed * speechSeconds(phraseFor(corners, wording))
+    /// Whether to keep quiet for the last phrase. A voice still busy long after it is stuck, and is not waited for.
+    private mutating func isSpeaking(_ busy: Bool, _ time: Double) -> Bool {
+        let patience = patience ?? time + 2 * stuckAfter // it may be saying that the notes are ready
+        self.patience = patience
+        let sinceCall = lastCall.map { time - $0 } ?? .infinity
+        return (busy && time < patience) || (sinceCall >= 0 && sinceCall < pause)
     }
 
-    /// How many corners share this phrase because their own call would come
-    /// before it ends, or so soon after that one phrase is easier to follow, or
-    /// because one corner runs straight into the next.
-    private func chainLength(_ ahead: [Corner], _ s: Double, _ speed: Double) -> Int {
+    /// `notes` are what the phrase covers, which may be more than it has time to mention.
+    private mutating func call(_ notes: [any Note], _ text: String, _ time: Double) -> Call {
+        let seconds = seconds(text)
+        for note in notes {
+            states[index(note)] = .called
+            heard[note.id] = (time + seconds, (heard[note.id]?.times ?? 0) + 1)
+        }
+        lastCall = time
+        patience = time + 2 * seconds + stuckAfter
+        return Call(text: text, corners: notes.compactMap { $0 as? Corner })
+    }
+
+    private func index(_ note: any Note) -> Int { notes.firstIndex { $0.id == note.id }! }
+
+    /// The next notes with something to say.
+    private func unsaid(_ s: Double, _ speed: Double, _ time: Double) -> [Pace.Ahead] {
+        pace.ahead(Array(notes[next...].prefix(lookahead)), s, speed).filter { place in
+            let state = states[index(place.note)]
+            return state == .pending || (state == .called && hasFaded(place, time))
+        }
+    }
+
+    /// Heard long before it is needed, with slowing to come and time to say it again first.
+    private func hasFaded(_ place: Pace.Ahead, _ time: Double) -> Bool {
+        if isCrest(place.note) || place.entry - place.slowing < 1 || place.slowing < speech([place]) { return false }
+        return !isFresh(place.note, time + place.ready)
+    }
+
+    /// Whether its last call still counts: for longer after each, or in a queue one corner would sound like several.
+    private func isFresh(_ note: any Note, _ time: Double) -> Bool {
+        guard let last = heard[note.id] else { return false }
+        return time - last.end <= fades * pow(2, Double(last.times - 1))
+    }
+
+    /// Seconds to say these full notes in one phrase.
+    private func speech(_ ahead: some Sequence<Pace.Ahead>) -> Double {
+        seconds(phraseFor(ahead.map(\.note), wording))
+    }
+
+    /// How many notes share this phrase: those whose own call would have to
+    /// start before it ends, or so soon after that one phrase is easier to
+    /// follow. And those that the road runs straight into, or that a crest in the
+    /// corner before hides, if theirs would have to start before the car has
+    /// turned into that corner.
+    private func chainLength(_ ahead: [Pace.Ahead]) -> Int {
         var count = 1
-        for i in 1..<max(1, min(ahead.count, maxChain)) {
-            let phraseEnd = max(
-                readyPoint(ahead[0], speed),
-                s + speechRoad(Array(ahead.prefix(count)), speed))
-            let ownStart = readyPoint(ahead[i], speed) - speechRoad([ahead[i]], speed)
-            let runsOn = count == i && ahead[i].entry - ahead[i - 1].exit <= into
-            if runsOn || ownStart < phraseEnd + linkWithin * speed { count = i + 1 }
+        var corners = isCrest(ahead[0].note) ? 0 : 1
+        while count < ahead.count && corners < maxChain {
+            let (previous, next) = (ahead[count - 1], ahead[count])
+            let end = max(ahead[0].ready, speech(ahead.prefix(count)))
+            let start = next.ready - speech([next])
+            let runsOn = next.note.entry - previous.note.exit <= into
+            let isHidden = hasCrest(previous.note) && next.note.crest == previous.note.crest
+            if start > end + linkWithin && !((runsOn || isHidden) && start < previous.entry + turningIn) { break }
+            count += 1
+            if !isCrest(next.note) { corners += 1 }
         }
         return count
     }
 
-    /// Where to start talking. The phrase should end by the first corner's ready
-    /// point; and since corners queue for one voice, each later corner needs
-    /// everything up to and including its own note said by its ready point.
-    private func startPoint(_ ahead: [Corner], _ chain: Int, _ speed: Double) -> Double {
-        var start = readyPoint(ahead[0], speed) - speechRoad(Array(ahead.prefix(chain)), speed)
-        for i in ahead.indices.dropFirst() {
-            let gap = i < chain ? 0 : pause * speed
-            let speech = speechRoad(Array(ahead.prefix(i + 1)), speed)
-            start = min(start, readyPoint(ahead[i], speed) - speech - gap)
+    /// Seconds until this phrase must start. Notes queue for one voice, so each
+    /// later one needs everything up to and including itself said by the time it
+    /// must be ready.
+    private func startIn(_ ahead: [Pace.Ahead], _ chain: Int) -> Double {
+        let starts = ahead.enumerated().map { i, place in
+            place.ready - speech(ahead.prefix(max(chain, i + 1))) - (i < chain ? 0 : pause)
         }
-        return start - slack * speed
+        return starts.min()!
+    }
+
+    /// Seconds this phrase may start before it must. More if the car has already
+    /// reached the corner in front, as long as nothing in it would come too soon.
+    private func slack(_ ahead: [Pace.Ahead], _ chain: Int) -> Double {
+        let isNext = ahead[0].note.id == notes[next].id
+        let lead = ahead[chain - 1].entry - speech(ahead.prefix(chain))
+        return isNext && lead < tooSoon ? slackIfNext : PaceNotesCore.slack
+    }
+
+    /// Whether a driver slowing for the corner in front would take a tight one in this phrase for that.
+    private func wouldMislead(_ chain: ArraySlice<Pace.Ahead>, _ front: Corner?) -> Bool {
+        guard let front, chain[0].note.id != front.id else { return false }
+        return chain.contains { place in
+            guard let corner = place.note as? Corner else { return false }
+            return corner.tightGrade <= tight && corner.entry - front.exit > into
+        }
     }
 
     /// The most useful phrase that still ends before the first corner: cover as
-    /// many of the chained corners as possible, in full if there is time to react.
-    private func bestFit(_ chain: [Corner], _ s: Double, _ speed: Double) -> Call? {
+    /// many of the chained notes as possible, in full if there is time to react.
+    /// In brief there is no time for crests.
+    private func bestFit(_ chain: ArraySlice<Pace.Ahead>) -> (text: String, notes: [any Note])? {
         for count in stride(from: chain.count, to: 0, by: -1) {
-            let corners = Array(chain.prefix(count))
-            for brief in [false, true] {
-                let text = phraseFor(corners, wording, brief: brief)
-                let end = s + speed * speechSeconds(text)
-                let limit = corners[0].entry - (brief ? 0 : reaction * speed)
-                if end <= limit { return Call(text: text, corners: corners) }
+            let covered = Array(chain.prefix(count))
+            let corners = covered.filter { !isCrest($0.note) }
+            for brief in corners.isEmpty ? [false] : [false, true] {
+                let said = brief ? corners : covered
+                let text = phraseFor(said.map(\.note), wording, brief: brief)
+                if seconds(text) <= said[0].entry - (brief ? 0 : reaction) { return (text, covered.map(\.note)) }
             }
         }
         return nil
     }
 }
 
-/// The last point by which a note must have been heard, to react and slow comfortably.
-private func readyPoint(_ corner: Corner, _ speed: Double) -> Double {
-    let cornering = comfortableLateral * corner.radius // speed squared
-    let braking = max(0, speed * speed - cornering) / (2 * comfortableBraking)
-    return corner.entry - reaction * speed - braking
+private func isCrest(_ note: any Note) -> Bool { note.kind == .crest }
+
+private extension Pace.Ahead {
+    /// The seconds until its note must have been said.
+    var ready: Double { min(slowing, seen - settle) - reaction }
 }

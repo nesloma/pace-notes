@@ -56,18 +56,20 @@ struct Roads {
             throw explain(error, notFound: .noRoute)
         }
     }
+}
 
-    private func explain(_ error: Error, notFound: PlanIssue) -> Error {
-        if error is CancellationError || error is PlanIssue { return error }
-        switch (error as? MKError)?.code {
-        case .loadingThrottled: return PlanIssue.busy
-        case .placemarkNotFound, .directionsNotFound: return notFound
-        default: break
-        }
-        let underlying = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError
-        let isNetwork = [error as NSError, underlying].contains { $0?.domain == NSURLErrorDomain }
-        return isNetwork ? PlanIssue.offline : PlanIssue.failed
+/// What an error from Apple Maps means for the person: a PlanIssue, unless the request was only called off.
+func explain(_ error: Error, notFound: PlanIssue) -> Error {
+    if error is CancellationError || error is PlanIssue { return error }
+    switch (error as? MKError)?.code {
+    case .loadingThrottled: return PlanIssue.busy
+    case .placemarkNotFound, .directionsNotFound: return notFound
+    default: break
     }
+    let underlying = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError
+    guard let cause = [error as NSError, underlying].compactMap({ $0 }).first(where: { $0.domain == NSURLErrorDomain })
+    else { return PlanIssue.failed }
+    return cause.code == NSURLErrorCancelled ? CancellationError() : PlanIssue.offline
 }
 
 private extension MKPolyline {

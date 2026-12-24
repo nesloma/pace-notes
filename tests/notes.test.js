@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { WORDINGS, noteFor, phraseFor, speechSeconds } from "../src/core/notes.js";
+import { WORDINGS, noteFor, phraseFor, roundMetres, speechSeconds } from "../src/core/notes.js";
 
 const corner = (extra) => ({
   dir: "L", grade: 4, tightGrade: extra?.grade ?? 4, shape: null, change: null, long: false,
@@ -46,6 +46,28 @@ test("corners are linked by the gap between them", () => {
   assert.equal(link(130), "left 4, 150, right 4");
   assert.equal(link(10, "crest"), "left 4, crest, into right 4");
   assert.equal(link(64, "crest"), "left 4, crest, 60, right 4");
+});
+
+test("crests are part of a corner's note, or an item of their own in the order of the road", () => {
+  const left = corner({ entry: 300, exit: 360 });
+  const over = { ...left, crest: 330 };
+  assert.equal(noteFor({ ...over, long: true }, "numeric"), "left 4 long over crest");
+  assert.equal(noteFor({ ...over, remark: "Crest, narrow" }, "numeric"), "left 4, Crest, narrow");
+  assert.equal(noteFor(over, "numeric", { brief: true }), "left 4");
+  assert.equal(noteFor({ ...left, crest: 250 }, "numeric"), "left 4", "it only hides the corner");
+
+  const crest = (s) => ({ kind: "crest", entry: s, exit: s });
+  const said = (...notes) => phraseFor(notes, "numeric");
+  assert.equal(said(crest(100)), "crest");
+  assert.equal(said(crest(290), left), "crest into left 4");
+  assert.equal(said(crest(260), left), "crest and left 4");
+  assert.equal(said(crest(200), left), "crest, 100, left 4");
+  assert.equal(said(left, crest(375)), "left 4 into crest");
+  assert.equal(said(over, corner({ dir: "R", entry: 370, exit: 400 })), "left 4 over crest into right 4");
+});
+
+test("distances are rounded to 10 m up close and to 50 m beyond", () => {
+  assert.deepEqual([4, 44, 45, 94, 95, 100, 124, 125, 980].map(roundMetres), [0, 40, 50, 90, 100, 100, 100, 150, 1000]);
 });
 
 test("speech estimates are plausible", () => {

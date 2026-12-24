@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gradeForRadius } from "../src/core/corners.js";
 import { travel } from "../src/core/geo.js";
-import { applyReviews, makeReview, putReview, removeReview, reviewFor } from "../src/core/reviews.js";
+import { applyReviews, makeReview, putReview, removeReview, reviewCrests, reviewFor } from "../src/core/reviews.js";
 
 const HOME = [-122.4, 37.8];
 const corner = (extra) => ({
@@ -117,4 +117,16 @@ test("damaged storage is ignored", () => {
   assert.equal(applyReviews([corner()], junk)[0].reviewed, false);
   assert.equal(applyReviews([corner()], { not: "a list" })[0].reviewed, false);
   assert.equal(putReview(junk, good).length, 1);
+});
+
+test("a crest can be turned off, without touching a corner in the same place", () => {
+  const crest = { id: "crest1", kind: "crest", entry: 100, exit: 100, at: HOME, heading: 90 };
+  let reviews = putReview([], makeReview(corner(), { grade: 2 }));
+  reviews = JSON.parse(JSON.stringify(putReview(reviews, makeReview(crest, { muted: true }))));
+  assert.equal(reviews.length, 2);
+  assert.deepEqual(reviewCrests([crest], reviews), [{ ...crest, muted: true }]);
+  assert.equal(reviewCrests([{ ...crest, at: travel(HOME, 0, 60) }], reviews)[0].muted, false);
+  assert.deepEqual(applyReviews([corner()], reviews).map((c) => [c.grade, c.muted]), [[2, false]]);
+  assert.equal(reviewCrests([crest], removeReview(reviews, crest))[0].muted, false);
+  assert.equal(removeReview(reviews, crest).length, 1);
 });

@@ -1,8 +1,9 @@
 import Foundation
 
 private let worstAccuracy = 50.0 // metres; vaguer fixes cannot place a car on a bend
-private let coast = 3.0 // seconds to dead-reckon after the last good fix
+private let coast = 6.0 // seconds to go on along the predicted drive after the last good fix
 private let forget = 8.0 // seconds off notes after which corners ahead are called afresh
+private let atStart = 30.0 // metres from the start that count as waiting there
 private let finish = 25.0 // metres from the end that count as arriving
 private let shown = 4
 
@@ -18,6 +19,8 @@ public final class Drive {
         public var corner: Corner
         /// Metres to its entry; 0 while in it.
         public var distance: Double
+        /// Metres to a crest before it or in it, if that is still ahead.
+        public var crest: Double?
         public var called: Bool
         public var id: String { corner.id }
     }
@@ -44,18 +47,23 @@ public final class Drive {
     }
 
     private let route: Route
+    private let notes: [any Note] // the corners, and any crests between them, in road order
     private var tracker: Tracker
     private var caller: Caller
     private var view = View()
-    private var place: (s: Double, time: Double)? // last reliable one
+    private var place: (s: Double, speed: Double, time: Double)? // last reliable one
     private var lastFix: Fix?
     private var lastGoodTime: Double?
     private var started: Double?
 
-    public init(_ route: Route, wording: Wording = .numeric) {
+    /// `seconds` tells how long the voice takes to say a text, if that is known.
+    public init(
+        _ route: Route, wording: Wording = .numeric, seconds: @escaping (String) -> Double = speechSeconds
+    ) {
         self.route = route
+        notes = joinCrests(route.corners, route.crests)
         tracker = Tracker(route.path)
-        caller = Caller(route.corners, wording)
+        caller = Caller(notes, wording, seconds: seconds)
     }
 
     /// Call about ten times a second, with `fix` only when a new one has arrived.
@@ -70,11 +78,10 @@ public final class Drive {
         if let lastGoodTime, time - lastGoodTime > coast { view.status = .weakGPS }
 
         if view.status == .on, let place {
-            let elapsed = min(coast, max(0, time - place.time))
-            let reached = place.s + view.speed * elapsed
+            let now = caller.pace.after(max(0, time - place.time), place.s, place.speed)
             // Small corrections must not make the countdown run backwards.
-            let wobble = view.s - reached
-            view.s = min(route.path.length, wobble > 0 && wobble < 15 ? view.s : reached)
+            let wobble = view.s - now.s
+            view.s = min(route.path.length, wobble > 0 && wobble < 15 ? view.s : now.s)
             let here = route.path.place(at: view.s)
             view.point = here.point
             view.heading = here.heading
@@ -82,11 +89,13 @@ public final class Drive {
             if view.s >= route.path.length - finish {
                 view.status = .finished
             } else {
-                view.say = caller.step(s: view.s, speed: view.speed, time: time, busy: busy)
-                view.stats.called += view.say?.corners.count ?? 0
+                view.say = caller.step(s: view.s, speed: now.speed, time: time, busy: busy)
                 view.next = ahead()
             }
+        } else if fix != nil, isWaitingAtStart {
+            view.say = caller.open(time: time, busy: busy)
         }
+        if view.say != nil { view.stats.called = caller.called }
         return view
     }
 
@@ -112,18 +121,36 @@ public final class Drive {
 
         if result.status == .on {
             if let place, view.status != .on, fix.time - place.time > forget {
-                caller.rewind(result.s)
+                caller.rewind(result.s, fix.time)
                 view.s = result.s
             }
-            place = (result.s, fix.time)
+            place = (result.s, view.speed, fix.time)
+            caller.pace.learn(s: result.s, speed: view.speed, time: fix.time)
         }
         view.status = result.status
     }
 
+    private var isWaitingAtStart: Bool {
+        guard view.status == .locating, place == nil, let point = view.point else { return false }
+        return distance(point, route.path.points[0]) < atStart
+    }
+
+    /// The next corners, each with the distance to a crest before or in it, if that is still ahead.
     private func ahead() -> [Upcoming] {
-        route.corners.lazy
-            .filter { $0.exit > self.view.s && !$0.muted }
-            .prefix(shown)
-            .map { Upcoming(corner: $0, distance: max(0, $0.entry - self.view.s), called: self.caller.status($0.id) == .called) }
+        var next: [Upcoming] = []
+        var crest: Double?
+        for note in notes where note.exit > view.s && !note.muted {
+            guard let corner = note as? Corner else {
+                crest = crest ?? note.entry - view.s
+                continue
+            }
+            if hasCrest(corner), let top = corner.crest, top > view.s { crest = crest ?? top - view.s }
+            next.append(Upcoming(
+                corner: corner, distance: max(0, corner.entry - view.s), crest: crest,
+                called: caller.status(corner.id) == .called))
+            crest = nil
+            if next.count == shown { break }
+        }
+        return next
     }
 }

@@ -31,6 +31,9 @@ Direction, then grade: **1** is the tightest, **6** the gentlest. A corner may b
 come close together are read as one phrase: *into* (no gap), *and* (a short gap), or
 the metres between them.
 
+The iPhone app also calls crests, where the road drops from sight: *left 4 over crest*, or
+*crest, 100, right 1*.
+
 Notes are drafts from map geometry. They cannot see grip, surface, visibility or
 traffic. While parked you can correct them, and corrections come back on any later
 route over the same bend.

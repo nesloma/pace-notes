@@ -38,8 +38,10 @@ final class DisplayTests: XCTestCase {
     }
 
     func testText() {
-        XCTAssertEqual(roadText(344), "340 m")
-        XCTAssertEqual(roadText(994), "990 m")
+        XCTAssertEqual(roadText(94), "90 m")
+        XCTAssertEqual(roadText(344), "350 m")
+        XCTAssertEqual(roadText(960), "950 m")
+        XCTAssertEqual(roadText(994), "0.6 mi")
         XCTAssertEqual(roadText(1290), "0.8 mi")
         XCTAssertEqual(milesText(3770), "2.3 mi")
         XCTAssertEqual(milesText(161_000), "100 mi")
@@ -59,13 +61,14 @@ final class DisplayTests: XCTestCase {
         }
         XCTAssertEqual(tightens.mark, "5›3")
         XCTAssertEqual(tightens.line(.numeric), "Left 5 tightens 3 long")
-        XCTAssertEqual(tightens.rest(.numeric), "tightens 3 long")
-        XCTAssertEqual(tightens.rest(.descriptive), "Left gentle tightens to medium long")
+        XCTAssertEqual(tightens.rest, "long")
+        XCTAssertEqual(tightens.with { $0.remark = "don’t cut" }.rest, "long, don’t cut")
+        XCTAssertEqual(tightens.with { $0.change?.kind = .opens }.rest, "opens 3 long")
         let hairpin = Corner.example(grade: 1).with { $0.remark = "crest" }
         XCTAssertEqual(hairpin.mark, "Hairpin")
         XCTAssertEqual(hairpin.numberMark, "1")
-        XCTAssertEqual(hairpin.rest(.numeric), "crest")
-        XCTAssertEqual(Corner.example(grade: 4).rest(.numeric), "")
+        XCTAssertEqual(hairpin.rest, "crest")
+        XCTAssertEqual(Corner.example(grade: 4).rest, "")
     }
 }
 

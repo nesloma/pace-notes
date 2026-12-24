@@ -5,6 +5,7 @@ import { clamp, distance, turnBetween } from "./geo.js";
  * The driver's corrections to generated notes.
  *
  * Review = { at: [lng,lat], heading, changes: { dir, grade, shape, remark, muted } }
+ * A crest's also has kind: "crest", and of its changes only `muted` counts.
  *
  * A review belongs to a place and a direction of travel, not to a corner id, so
  * it reappears on any later route round the same bend. Reviews are plain JSON.
@@ -20,11 +21,17 @@ const GENTLEST_SHAPE_GRADE = 2; // hairpins and squares are never gentler than t
 
 /** Throws an Error with a readable message if a change is not allowed. */
 export function makeReview(corner, changes) {
-  return {
+  const review = {
     at: [corner.at[0], corner.at[1]],
     heading: corner.heading,
     changes: checkChanges(changes),
   };
+  return corner.kind === "crest" ? { kind: "crest", ...review } : review;
+}
+
+/** New crests, with `muted` set. */
+export function reviewCrests(crests, reviews) {
+  return crests.map((crest) => ({ ...crest, muted: reviewFor(reviews, crest)?.changes.muted ?? false }));
 }
 
 /** New corners with corrections applied; `reviewed`, `muted` and `remark` are always set. */
@@ -68,10 +75,11 @@ export function reviewFor(reviews, corner) {
   return match ? list[match.index] : null;
 }
 
-/** Nearest item to `place` that faces the same way. Both have `at` and `heading`. */
+/** Nearest item of the same kind as `place` that faces the same way. Both have `at` and `heading`. */
 function nearest(items, place) {
   let best = null;
   items.forEach((item, index) => {
+    if (item.kind !== place.kind) return;
     if (Math.abs(turnBetween(item.heading, place.heading)) > MATCH_TURN) return;
     const metres = distance(item.at, place.at);
     if (metres <= MATCH_DISTANCE && (!best || metres < best.metres)) best = { index, metres };
@@ -81,6 +89,7 @@ function nearest(items, place) {
 
 function sameApex(a, b) {
   return (
+    a.kind === b.kind &&
     distance(a.at, b.at) <= SAME_APEX &&
     Math.abs(turnBetween(a.heading, b.heading)) <= MATCH_TURN
   );

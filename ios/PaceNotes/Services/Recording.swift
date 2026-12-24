@@ -11,6 +11,7 @@ struct Recording: Encodable {
         var duration: Double?
         var points: [Point]
         var corners: [Corner]
+        var crests: [Crest]
     }
 
     private static let maxFixes = 40_000 // about 11 hours at one per second
@@ -27,7 +28,7 @@ struct Recording: Encodable {
         self.wording = wording
         self.route = Road(
             name: route.name, kind: route.kind, duration: route.duration,
-            points: route.path.points, corners: route.corners)
+            points: route.path.points, corners: route.corners, crests: route.crests)
     }
 
     mutating func add(_ fix: Fix) {

@@ -12,8 +12,9 @@ const SPEECH_START = 0.3; // seconds
 const SPEECH_SYLLABLE = 0.22;
 const SPEECH_COMMA = 0.15;
 
-/** One corner's note. The brief form is only direction plus the tightest grade, or the shape. */
+/** The note for one corner or crest. The brief form is only direction plus the tightest grade, or the shape. */
 export function noteFor(corner, wording, { brief = false } = {}) {
+  if (corner.kind === "crest") return "crest";
   const descriptive = wording === "descriptive";
   const gradeText = (grade) => (descriptive ? GRADE_WORDS[grade - 1] : String(grade));
   const words = [corner.dir === "L" ? "left" : "right"];
@@ -26,11 +27,16 @@ export function noteFor(corner, wording, { brief = false } = {}) {
     words.push(gradeText(corner.change.grade));
   }
   if (corner.long) words.push("long");
+  // A crest in the corner belongs to its note, unless a remark typed by hand already says it.
+  if (hasCrest(corner) && !corner.remark?.toLowerCase().includes("crest")) words.push("over crest");
   const note = words.join(" ");
   return corner.remark ? `${note}, ${corner.remark}` : note;
 }
 
-/** Several corners in one breath, linked by the road between them. */
+/** Whether a crest is in the corner. One that hides it comes before it (see joinCrests). */
+export const hasCrest = (corner) => (corner.crest ?? -Infinity) >= corner.entry;
+
+/** Several corners and crests in one breath, in the order of the road, linked by the road between them. */
 export function phraseFor(corners, wording, { brief = false } = {}) {
   let text = "";
   corners.forEach((corner, i) => {
@@ -50,8 +56,13 @@ export function phraseFor(corners, wording, { brief = false } = {}) {
 function linkFor(gap) {
   if (gap <= INTO) return " into ";
   if (gap <= AND) return " and ";
-  const step = gap < 100 ? 10 : 50;
-  return `, ${Math.round(gap / step) * step}, `;
+  return `, ${roundMetres(gap)}, `;
+}
+
+/** The one way distances along the road are rounded, spoken or shown. */
+export function roundMetres(metres) {
+  const step = metres < 100 ? 10 : 50;
+  return Math.round(metres / step) * step;
 }
 
 /** Roughly how long a voice takes to say `text`, in seconds. */

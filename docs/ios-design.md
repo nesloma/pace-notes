@@ -1,107 +1,92 @@
 # iPhone design
 
-The visual and wording spec for the SwiftUI app. Drawn screens are on the design canvas
-"Pace Notes for iPhone"; where the two differ, this file wins. Data names (`Corner`, `Route`,
-`View`, `status`) are those in `architecture.md`.
+How the SwiftUI app looks and what it says. Data names (`Corner`, `Route`, `status`) are those in
+`architecture.md`. Sizes are points.
 
-- iOS 17 or later, iPhone only, portrait and landscape. Sizes are points.
-- Parked screens use system navigation, sheets, lists and controls. Only the drive screen,
-  the corner sign and the grade scale are custom.
-- Nothing may state or imply a safe speed, grip or hazard.
+- iOS 17 or later, iPhone only, any way up, on ordinary iPhones and on the iPhone Duo, closed, open
+  or bent.
+- Parked screens use system navigation, sheets, lists and controls. The drive screen, the signs, the
+  grade scale and the road from the side are drawn by the app.
+- Nothing may state or imply a safe speed, grip or hazard. "Crest" is the shape of the road, so it
+  is allowed.
+- Nothing is said twice on a screen, and nothing moves while driving.
 
 ## 1. Colour
 
-Asset catalogue names. "Night" is dark appearance. Drive and grade colours never change with
-appearance.
+`Parts/Style.swift` holds them. "Night" is dark appearance. Drive and grade colours are the same day
+and night.
 
 | Name | Day | Night | Use |
 | --- | --- | --- | --- |
-| `ground` | #F2F2F7 | #000000 | Home, search, settings background |
-| `card` | #FFFFFF | #1C1C1E | Preview, notes, editor, summary, short sheets, grouped rows |
+| `ground` | #F2F2F7 | #000000 | Home, Settings, the list beside the editor |
+| `card` | #FFFFFF | #1C1C1E | Route, Check notes, editor, Finish, sheets |
 | `ink` | #121412 | #FFFFFF | Text, icons, app tint |
 | `soft` | #5C5C61 | #AEAEB2 | Secondary text |
-| `line` | #C6C6C8 | #38383A | 1 pt separators |
-| `fill` | #E3E3E8 | #2C2C2E | Secondary buttons, fields, chips, selected route row |
-| `yellow` | #FFD500 | same | The one main button per screen; "off route" |
-| `red` | #E02B20 | same | Stop square, End drive, "wrong way" |
-| `driveGround` | #121412 | same | Drive background |
-| `driveLine` | #4B524B | same | Drive separators |
-| `driveButton` | #2A2F2A | same | Drive buttons |
-| `driveSoft` | #A9B0A9 | same | Speed unit |
-| `driveTrack` | #363C36 | same | Empty part of the countdown bar |
+| `line` | #C6C6C8 | #38383A | Thin lines |
+| `fill` | #E3E3E8 | #2C2C2E | Secondary buttons, fields, chips, the chosen row, "The road", the hill from the side |
+| `coal` | #121412 | same | The drive screen; ink on yellow and on grades |
+| `signal` | #FFD500 | same | The one main button of a screen; "Off route" |
+| `danger` | #E02B20 | same | The stop square, "End drive", "Wrong way" |
+| `driveLine`, `driveButton` | #4B524B, #2A2F2A | same | Lines and buttons while driving |
+| `driveSoft`, `driveTrack` | #A9B0A9, #363C36 | same | "mph"; the empty part of the countdown |
 
 | Grade | 1 | 2 | 3 | 4 | 5 | 6 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `grade1`…`grade6` | #FF5247 | #FF8F3A | #FFCE3D | #ECF3BD | #93D7F2 | #5F9FF2 |
+| | #FF5247 | #FF8F3A | #FFCE3D | #ECF3BD | #93D7F2 | #5F9FF2 |
 
-- Text and arrows on `yellow` or a grade colour are always #121412. On `red`, white.
-- A corner's colour is `tightGrade`, not `grade`. Colour never appears without its number, word or arrow.
-- Never use a grade colour as text on a light background.
-- Set `.tint(ink)` at the root. Switches keep the system green: `.tint(.green)`.
+- A corner has the colour of its `tightGrade`, not of its `grade`. Colour never appears without a
+  number, word or arrow that says the same. The strip of corners under the road from the side has
+  the key to its colours below it.
+- A crest has no grade, so it has no colour: `ink`, or white on a dark tile.
+- Grade colours are never text on a light background. Switches are the system's green.
 
-## 2. Type
+## 2. Type and room
 
-System font (SF Pro), default width.
+System font. Parked screens use text styles and follow Dynamic Type; nothing with text has a fixed
+height. The big numbers (grades, corners called) and text inside a picture have fixed or capped
+sizes. The drive screen has fixed sizes that come from the window; its notes are 22 or larger,
+unless a long one has to shrink to fit.
 
-**Parked screens** use text styles, so they follow Dynamic Type at every size. No fixed-height
-text containers; screens scroll.
+`Room` (in the environment) says what the window has room for:
 
-| Role | Style, weight |
-| --- | --- |
-| Screen title in content | `.largeTitle` bold |
-| Section heading | `.title2` bold |
-| Main button | `.title3` bold |
-| Secondary button | `.body` semibold |
-| Note text in the list | `.title3` semibold |
-| Body, fields | `.body` |
-| Captions, facts | `.subheadline`, `soft` |
-| Safety text, figure captions, map key ends | `.footnote`, `soft` |
+| | `isBig`: the short side is 600 or more, an open Duo | Smaller |
+| --- | --- | --- |
+| `isWide`: wider than high | Two halves that meet at the fold | Two halves, or one column if the text is very large |
+| Higher than wide | The picture above the fold, the rest below | One column |
 
-At accessibility sizes (`dynamicTypeSize.isAccessibilitySize`): side-by-side buttons stack, main
-button last; loop lengths become a menu picker; the note list drops the gap column to a line above
-the note; the grade scale keeps its size (it is a picture).
-
-**The drive screen** uses fixed sizes derived from the screen, because the layout must never move.
-It ignores Dynamic Type except for the hold message detail (`.title2`, capped at `.accessibility1`).
-Numbers use `.monospacedDigit()`.
+- `Halves` puts two things side by side. `GeometryProxy.fold` is where a Duo bends; it is also there
+  while the phone is flat, so that bending it moves nothing.
+- Lines, coloured rows and pictures stop before the column that holds the clock and the back button.
+- With very large text (`isAccessibilitySize`) a whole page scrolls and only its main button stays
+  put. Things side by side stack, and the loop length becomes a menu.
+- The keyboard never covers the field being typed in; what is around it makes way.
 
 ## 3. Shared parts
 
-- Side margin 16 (plus safe area). Gap between sections 28, inside a section 12.
-- **Main button:** full width, min height 56, corner radius 14 continuous, `yellow`, text #121412.
-- **Secondary button:** min height 50 (56 beside a main button), radius 14, `fill`, text `ink`.
-- **Plain button:** min height 44, text `ink` semibold, no background.
-- Pressed: opacity 0.7. Disabled: opacity 0.35. Every target is at least 44 x 44.
-- **Grade scale:** six equal columns, gap 4, for grades 1 to 6.
+- Margin 16. Main button: 56 high, radius 14, `signal`. Secondary: 50 high, `fill`. Plain: 44 high.
+  Pressed 0.7, disabled 0.35. Every target is at least 44 x 44.
+- **Grade scale:** six tiles in grade colours, each a right-hand sign over its number. Touching one
+  says it. Below: "Tightest", "Touch to hear", "Gentlest".
+- **Words:** six examples with what they mean ("Left 4 long": "It goes on for a while."). Touching
+  one says it.
+- A speaker symbol marks everything that is heard when touched.
 
-### Distances
+**Distances.** Along the road, `roundMetres`: to 10 m below 100 m, else to 50 m. The voice, the
+drive screen and Check notes all use it. From 975 m, `roadText` gives miles: "0.6 mi". Trips are in
+miles, with one decimal below 100: "2.3 mi". Never kilometres. `linkText` is the road from the last
+note to this one: "into" up to 20 m, else the distance. Durations are "5 min" and "1 h 05"; the time
+of a drive is "4:34".
 
-`road(m)`, for anything along the road:
-under 1000 m, round to the nearest 10: `"340 m"`. From 1000 m, miles with one decimal: `"0.8 mi"`.
-`miles(m)`, for trip lengths: `m / 1609.344`, one decimal below 100, none from 100: `"2.3 mi"`.
-Never show kilometres.
+**A corner in few words.** `mark` is what the big sign says: "Hairpin", "Square", "5›3" when it
+tightens, else the grade. `numberMark` is the same without words. `line` is the whole note, as
+spoken: "Left 5 tightens 3 long over crest". `rest` is what the big sign leaves out: "long". It is the
+same for both wordings: only the voice and `line` say "gentle tightens to medium".
 
-`link(previous, corner)`, the road leading to a corner: `gap = corner.entry - previous.exit`
-(or `corner.entry` for the first corner on the route). If there is a previous corner and `gap <= 20`,
-`"into"`; otherwise `road(gap)`.
+## 4. The corner sign
 
-`duration(s)`: `"–"` if unknown; at least `"1 min"`; from 60 minutes `"1 h 05"`.
-`clock(s)`: `"4:34"`, `"1:04:07"`.
-
-### Grade mark and rest of note
-
-- `mark(corner)`: `"Hairpin"` or `"Square"` when it has a shape; `"5›3"` (U+203A) when it tightens;
-  otherwise the grade number.
-- `numberMark(corner)`: the same without the words: a shaped corner gives its `tightGrade`.
-- `line(corner)`: the engine's `noteFor(corner, wording)` with a capital first letter: `"Left 5 tightens 3 long"`.
-- `rest(corner)`: what the big sign leaves out. With numeric wording: `noteFor(corner)` minus its first
-  two words (direction, and grade or shape), then minus leading commas and spaces: `"opens 5 long"`, `"crest"`, often
-  empty. With descriptive wording: the whole `line(corner)`, because the voice does not say the number.
-
-## 4. Corner sign
-
-One `Shape`-based view, `CornerSign(corner)`, drawn in a square. You arrive from the bottom at the ball
-and leave by the arrow. Build it in local units (y down, turn centre side = the way it turns):
+`Sign(corner)` in the core works it out and `CornerSign` draws it, in one colour, in a square. You
+arrive from the bottom at the ball and leave by the arrow. In local units (y down, turn centre side
+= the way it turns):
 
 ```
 side    = dir == "L" ? -1 : 1
@@ -118,16 +103,16 @@ points: (0, leadIn)
         last + (side * sin(turn) * leadOut,  -cos(turn) * leadOut)
 ```
 
-Fit to a 100 x 100 box: margin 17, `scale = 66 / max(width, height, 1)` of the points' bounds, both axes
-alike, bounds centred on (50, 50). Then, in box units:
+Fit to a 100 x 100 box: margin 17, `scale = 66 / max(width, height, 1)` of the points' bounds, both
+axes alike, bounds centred on (50, 50). Then, in box units:
 
-- `end` = last point; `before` = the latest point more than 6 from `end`; `a` = angle of `before → end`.
-- **Road:** polyline through all points, but the last moved back 6 along `a`. Stroke 11, round joins, butt caps.
+- `end` = last point; `before` = the latest point more than 6 from `end`; `a` = the angle from
+  `before` to `end`.
+- **Road:** polyline through all points, but the last moved back 6 along `a`. Stroke 11, round
+  joins, butt caps.
 - **Ball:** circle radius 9 at the first point.
 - **Arrowhead:** filled triangle at `end`, `at(f, c) = end + f(cos a, sin a) + c(-sin a, cos a)`:
   `at(12, 0)`, `at(-10, 16)`, `at(-10, -16)`.
-
-Scale the box to the view. Ink is one colour; the background is a plain rectangle. Compute the path once per corner.
 
 Check values for right-hand corners (box units, ±0.1). Left is the mirror image, `x → 100 - x`.
 
@@ -142,232 +127,196 @@ Check values for right-hand corners (box units, ±0.1). Left is the mirror image
 | 5, 40 | 37.8, 83.0 | 58.4, 21.6 | 70.0, 7.8 |
 | 6, 26 | 42.2, 83.0 | 55.1, 22.4 | 63.0, 6.2 |
 
-**Road drawing** (note editor, left picture): the same fit and drawing, but the points are the real path from
-`max(0, entry - 30)` to `min(length, exit + 30)`, in local metres, turned so the heading at `entry - 5` points up.
+**The real road** (editor, "The road") is drawn the same way, from the path 30 m before the corner
+to 30 m after it, turned so that the car arrives from below.
 
-VoiceOver: a sign on its own is an image labelled `line(corner)`; beside its own text it is hidden.
+**A crest's sign** is `CrestMark`: the road going over a hump. It stands beside the word
+"crest" where there is room for one; otherwise beside a corner's number, on a map tile, or over the
+hill in the road from the side.
 
 ## 5. Map
 
-MapKit, `.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll, showsTraffic: false)`.
-No compass, scale or pitch control. Apple's Maps and Legal marks stay visible: never cover the bottom-left
-160 x 32 of a map with our controls.
+Apple's map, flat and muted, without points of interest, traffic, compass or tilt. Apple's marks at
+the bottom left stay clear: a tile that would cover them moves up.
 
-| | Overview (preview) | Follow (drive) |
+| | Whole route | Following the car |
 | --- | --- | --- |
-| Appearance | Follows the system | Always dark |
-| Road casing | #121412, 11 wide | #121412, 20 wide |
-| Road | #FFFFFF, 7 wide | #FFFFFF, 14 wide |
-| Corner, entry to exit | grade colour, 7 wide | grade colour, 14 wide |
-| Marker | 26 square, radius 4 | 32 square, radius 4 |
+| Appearance | The system's | Always dark, under a `coal` veil of 40%, at night 60% |
+| Road | White 7 wide, on `coal` 11 wide | White, at night #9AA19A, 14 wide, on `coal` 20 wide |
+| Corners, entry to exit | Grade colour, as wide as the road | The same |
+| Corner tile | 26, number 15 | 40, number 27 |
+| Crest tile, dark with a white edge | 28 x 20 | 46 x 32 |
 
-- Round caps and joins on casing and road; butt caps on corner spans.
-- Marker: grade colour, 2 pt #121412 border, `tightGrade` in 15 pt (20 pt in follow) heavy, at the apex.
-  Where markers would overlap, keep the tighter; if equal, the earlier. Muted corners get neither colour nor marker.
-- Start: white circle, 16 across, 3 pt #121412 border. Finish: 24 square, 3 x 3 black and white check, radius 4, 2 pt border.
-- Overview camera fits the route with 40 pt padding on every side.
-- Follow camera: no pitch, heading up, car 70% of the way down the map. Road shown ahead of the car: 14 seconds of travel, between
-  250 m and 900 m, changing smoothly. Below 2 m/s keep the last heading. Show markers only for the four next corners.
-- Car, status `on` only: white arrow 44 x 52 with 4 pt #121412 border; points, from its centre: (0, -26), (22, 26), (0, 13), (-22, 26).
-- Every other status: no arrow. Show the last known position as a 18 pt white dot with 3 pt #121412 border inside a circle of
-  GPS accuracy (white 16% fill, 2 pt dashed white line, dash 6 6). No fix yet: show the overview of the route and no dot.
-- **Recenter:** appears only after the user moves the map. Bottom right, 12 from the map's edges: 56 x 56, radius 14,
-  #FFFFFF, `location.fill` 24 pt #121412. Label "Recenter".
+- Whole route: tiles that would overlap give way, a gentler corner to a tighter one, a crest to any
+  corner. The app works this out itself, as MapKit does not do it in every layout. Notes that are
+  turned off are not on the map. Start is a white dot, the finish a chequered square.
+- Following: heading up, the car 70% of the way down, 14 seconds of road ahead of it but at least
+  250 m and at most 900 m. Only the next notes have tiles. Each stays until its corner is passed; if
+  two overlap, the nearer is on top. A tile at the edge moves in rather than being cut.
+- The car is a white arrow while its place on the route is known. Otherwise it is a dot in a dashed
+  circle as wide as the GPS error.
+- Once the map is moved by hand it stays there until "Recenter", at its bottom right. With Reduce
+  Motion the map steps from fix to fix.
 
 ## 6. Parked screens
 
-One `NavigationStack`: Home → Choose a route → Check notes. Driving and Finish replace the whole
-window (`fullScreenCover` or a root switch, no swipe to dismiss). Landscape phones: content is centred, at most 640 wide, unless
-stated.
+Home leads to Route, Check notes and Settings in one `NavigationStack`. Driving and Finish replace
+all of it.
 
 ### Home
 
-`ground`. Large navigation title "Where to?". Trailing toolbar button `slider.horizontal.3`, label "Settings".
+Title "Where to?", button "Settings".
 
-1. `.searchable`, always visible, prompt "Place or address". While typing: a plain list of
-   `MKLocalSearchCompleter` results near the user, title (`.body` semibold) over subtitle (`.subheadline`, `soft`).
-   Tapping one, or Search on the keyboard, starts planning. No matches: "No places found" / "Try adding a town."
-2. "Or a winding loop from here": segmented picker `Short` `Medium` `Long`, Medium chosen at first and remembered.
-   Under it the range (`.subheadline`, `soft`): "3 to 25 miles", "25 to 50 miles" or "50 to 75 miles". Main button "Find a loop".
-3. "How corners are called": grade scale. Each column is a grade-coloured tile, radius 6: a 52 pt sign without its own background
-   above the number (24 pt heavy), 6 above, 8 below. Signs are right-handers: 1 hairpin 178°, 2 105°, 3 80°, 4 58°, 5 40°, 6 26°.
-   Under it "Tightest" at the left, "Gentlest" at the right. Secondary button "Try it on a demo road": starts the demo at once,
-   with no location permission.
+1. "Place or address", with matches from MapKit while typing. None: "No places found", "Try adding a
+   town." If the search fails, the planning sheet's words for it stand there, such as "You’re offline".
+2. "Or a winding loop from here": Short, Medium or Long, the range in miles, and the main button
+   "Find a loop".
+3. "How corners are called": the grade scale, and the words.
+4. "Try a demo road" starts at once, without asking for the position.
 
-On a tall screen the third section sits at the bottom; otherwise the page scrolls. Landscape: sections 2 and 3 side by side, gap 32.
+The words are on the page, except on a small upright phone. That has "All the words", which opens
+them in a sheet. Wide: 1, 2 and 4 on the left, 3 on the right.
 
 ### Planning sheet
 
-One sheet over Home for waiting and failure, so nothing jumps. Height 340 (`.height(340)`, or `.medium` at accessibility sizes),
-drag indicator visible, `card`, padding 24. Centred column: symbol 48, title `.title2` bold, one sentence `.body` `soft`, buttons at the bottom.
+One sheet over Home, 340 high, for waiting and for what went wrong. Waiting has "Cancel", and so has
+dragging it away. After 8 seconds: "Still looking. Maps is taking longer than usual."
 
-| State | Symbol | Title | Text | Buttons |
-| --- | --- | --- | --- | --- |
-| Destination | `ProgressView` large | Finding the way | Comparing routes to {place}. | Cancel |
-| Loop | `ProgressView` large | Looking for a winding loop | Comparing roads in four directions. This can take a few seconds. | Cancel |
-| After 8 s | same | same | Still looking. Maps is taking longer than usual. | Cancel |
-| No loop | `exclamationmark.triangle` | No good loop from here | Try another length, or start somewhere else. | Try again, Close |
-| No route | `exclamationmark.triangle` | No road route there | Try a different place. | Close |
-| Place not found | `exclamationmark.triangle` | Couldn't find that place | Try adding a town. | Close |
-| Offline | `wifi.slash` | You're offline | Routes need a connection. The demo road works without one. | Try again, Close |
-| Too many requests | `exclamationmark.triangle` | Maps is busy | Wait a minute, then try again. | Try again, Close |
-| Other failure | `exclamationmark.triangle` | That didn't work | Something went wrong while planning the route. | Try again, Close |
-| No position | `location.slash` | Can't find your position | Move somewhere with a clear view of the sky, then try again. | Try again, Close |
-| Permission refused | `location.slash` | Location is off | Pace Notes needs your position to plan from here and to call corners on time. | Open Settings, Close |
-| Precise location off | `location.slash` | Precise Location is off | Corner calls need your exact position. Turn on Precise Location in Settings. | Open Settings, Close |
+| Title | Text | Main button |
+| --- | --- | --- |
+| Finding the way | Comparing routes to {place}. | |
+| Looking for a winding loop | Comparing roads in four directions. This can take a few seconds. | |
+| No good loop from here | Try another length, or start somewhere else. | Try again |
+| No road route there | Try a different place. | |
+| Couldn’t find that place | Try adding a town. | |
+| You’re already there | Pick somewhere further away. | |
+| That’s too far away | Pick somewhere within 300 miles. | |
+| You’re offline | Routes need a connection. The demo road works without one. | Try again |
+| Maps is busy | Wait a minute, then try again. | Try again |
+| That didn’t work | Something went wrong while planning the route. | Try again |
+| Can’t find your position | Move somewhere with a clear view of the sky, then try again. | Try again |
+| Location is off | Pace Notes needs your position to plan from here and to call corners on time. | Open Settings |
+| Precise Location is off | Corner calls need your exact position. Turn on Precise Location in Settings. | Open Settings |
 
-"Cancel" is a secondary button. "Try again" and "Open Settings" are main buttons with "Close" plain beneath. Dragging the sheet away while
-waiting cancels. On success the sheet closes and Choose a route is pushed. Announce the title to VoiceOver on every change.
+What went wrong always has "Close". The app asks for the position when a place or a loop is first
+chosen, never at launch.
 
-Ask for location permission (When In Use) the first time a search result or "Find a loop" is chosen, never at launch.
+### Route
 
-### Choose a route
-
-`card`. Inline title: the place, or "Medium loop". Top to bottom:
-
-1. Map, overview, filling the space left, at least 200 high.
-2. Key, 36 high: "Tightest", six 20-high grade tiles with numbers (15 pt heavy, radius 3, gap 2), "Gentlest".
-3. One row per route, up to three, min height 68, separators full width: `circle` or `checkmark.circle.fill` at 26 pt, name (`.body` semibold), facts
-   (`.subheadline`): `"2.3 mi, 5 min, 18 corners, 12 tight"`. Tight means `tightGrade <= 3`; muted corners are not counted. Selected row: `fill` background and
-   facts in `ink`. Names: "Quickest", "Most winding", "Alternative"; for loops "Best loop", "Loop 2", "Loop 3". Tapping a row redraws the map.
-4. Safety text, 12 above and below: "Notes are drafts read from the map. They can’t see grip, surface or traffic. Road laws apply."
-5. "Check notes" (secondary) and "Start" (main), widths 1 : 1.4, gap 10.
-
-If it does not fit, the rows scroll and 4 and 5 stay. Landscape: map and key on the left, the rest in a panel 46% wide, at least 320.
+- **The road:** the map; the road from the side, if the window is high enough; the key to the
+  colours. The side view has the height of the ground, a mark over each crest, and a strip with
+  every corner in its colour. It always spans at least 60 m of height, so that a flat road looks
+  flat. Without heights it says why: "Looking for crests", "Crests: waiting for a connection" or
+  "Crests: no heights for this road". Where there is no side view, the selected route says it in place
+  of its crests.
+- **The choices:** up to three routes with "2.3 mi, 5 min, 18 corners, 12 tight, 3 crests". Tight is
+  grade 1 to 3. Names: "Quickest", "Most winding", "Alternative"; "Best loop", "Loop 2", "Loop 3".
+- **The first notes,** as many as fit: "First, in 200 m", then "Then, after 100 m" or "Straight
+  after". "Hear it" says the first. With the voice off it reads "Voice is off", and turns it on.
+- "Notes are drafts read from the map. They can’t see grip, surface or traffic. Road laws apply."
+  Then "Check notes" and "Start". Start never waits for crests. The search goes on during the drive, for
+  "Fix notes" after it; the drive itself keeps the notes it began with.
 
 ### Check notes
 
-`card`. Inline title `"18 corners"`. Segmented filter: "All", "Tight, 1–3", "Changed". Then a plain list, rows min height 76:
+Title "18 corners, 3 crests". Filter: "All", "Tight, 1–3", "Changed". A row has the road leading to
+it (with a filter, its distance from the start), its sign, its line, and "Changed" or "Not called".
+Rows that run "into" each other have no line between them. A crest has a switch in its row, "Call
+this crest", unless it is in a corner. If it is, it is part of that corner's note.
 
-- Left, 60 wide, `soft`: with "All", `link(previous, corner)`; with another filter, `miles(entry)`.
-- Corner sign 60 x 60 on its grade colour, square corners.
-- `line(corner)`, `.title3` semibold; under it in `.subheadline` `soft` "Changed" or "Not called" if so.
-- `chevron.right`, `soft`. Column gap 12.
-- With "All", no separator between a corner and the one it runs "into".
-- Muted: sign at 35% opacity, text struck through.
-- Empty: "No tight corners on this route." or "You haven’t changed any notes."
+### Editor
 
-Tapping a row opens the editor.
+A sheet, or the right half of an open Duo beside the list. Changes apply at once.
 
-### Edit a note
-
-Large sheet, `card`, spacing 16. Changes apply at once; there is nothing to save.
-
-1. `chevron.left`, title `line(corner)` (`.title2` bold) over `"0.4 mi from the start"`, `chevron.right`. They step through the corners in
-   the current filter and disable at the ends. Labels "Previous corner", "Next corner".
-2. Two tiles side by side, radius 12, gap 8, 96 pt drawings: the road drawing on #E3E3E8 captioned "The road"; the sign on its grade colour
-   captioned "Your note". Ink #121412 in both, day and night.
-3. Segmented: "Left", "Right".
-4. "Grade, 1 is tightest": six buttons, 48 high, radius 8, gap 6, grade colours, number 20 pt heavy. Chosen: 3 pt `ink` outline, 2 pt outside.
-   Choosing 3 to 6 also sets the shape to Curve.
-5. Segmented: "Curve", "Square", "Hairpin".
-6. "Remark, said after the note": text field, 80 characters at most, one line, placeholder "None". Chips under it, 44 high, capsule, `fill`:
-   "crest", "bump", "narrow", "don’t cut", "junction". The chosen one is `ink` with `card` text; tapping it again clears the remark.
-7. Switch "Call this corner".
-8. Pinned at the bottom: "Reset to map" (plain, disabled if unchanged) and "Done" (main), widths 1 : 1.4.
-
-Items 2 to 7 scroll. Landscape: item 2 on the left third, the rest beside it.
+- The note, its place, and arrows to the corners before and after it. The arrows stand beside the
+  title. On an open Duo that is under the navigation bar, which takes the touches, and very large text
+  needs the room: there they stand beside the two drawings.
+- "The road" as it is, beside "Your note" as it will be called. Touching the second says it.
+- Left or right; grade; curve, square or hairpin; a remark of up to 80 characters, with five to pick
+  from. Touching a grade also says the new note. Choosing grade 3 to 6 makes it a curve.
+- "Call this corner", and "Call its crest" if there is a crest in it.
+- "Reset to map", "Done".
 
 ### Settings
 
-Sheet with a grouped `Form` on `ground`, inline title "Settings", "Done" at the top right.
-
-- "Wording": segmented "“Left 3”", "“Left medium”". Footer "1 is the tightest corner, 6 the gentlest."
-- Switch "Speak the notes". Switch "Prefer winding routes", footer "Picks the route with more bends when there is a choice."
-
-Defaults: numeric wording, both switches on.
+- **Voice:** "Speak the notes". "Hear George" says an example at the volume of a drive. Below: where
+  his voice comes from, and that a note with a typed remark is read by the iPhone's own voice.
+- **Wording:** "Left 3" or "Left medium".
+- **Routes:** "Prefer winding routes". "Find crests", on by default. The text below it says exactly
+  what is sent and to whom: the route that is selected, without its first and last 300 metres, to
+  the US Geological Survey. Turned off, nothing is sent. Change that text whenever `Heights.swift`
+  changes what it sends.
 
 ### Finish
 
-`card`, no navigation bar, scrolls. Section gap 32.
-
-1. "Finish", or "Drive ended" if stopped early (`.body`, `soft`); route name (`.largeTitle` bold); `"2.3 mi in 4:34"` (`.title3`, `soft`).
-2. Corners called: 120 pt heavy number, then "corners called" (`.title2` bold) on the same baseline. If fewer than the route has: "of 18 corners called".
-   One: "corner called".
-3. "Corners on this route": six bars in grade colours, gap 4, tallest 140, heights in proportion, count above each, a 2 pt `ink` rule, grade
-   numbers (`.body` heavy), then "Tightest" and "Gentlest". VoiceOver reads each as "Grade 1, 4 corners".
-4. Pinned at the bottom: "Fix notes" and "Share recording" (secondary, side by side), then "Done" (main).
-
-"Fix notes" opens Check notes for that route; leave it out after the demo. "Share recording" opens the share sheet with the JSON file; leave it
-out if there is nothing worth saving. "Done" goes Home. No top speed and no comparison with other drives: this is not a race.
-Landscape: 1 and 2 on the left, 3 on the right.
+"Finish", or "Drive ended"; the route, its length and time; the corners called, as a big number ("of
+20 corners called" if some were missed); a bar for each grade. The bars get lower rather than push
+anything off the page. An open Duo adds the map over a whole half. "Fix notes", "Share recording",
+"Done". After the demo there is nothing to fix, and "Done" is "Choose a real road". No speeds and no
+comparisons: this is not a race. "Fix notes" is Check notes over the whole screen, closed by a check
+mark where Back would be.
 
 ## 7. Drive
 
-Always dark: `.preferredColorScheme(.dark)`, `driveGround`, light status bar. The screen stays awake. No navigation bar, no gestures except on the map.
-Let `W`, `H` be the full window; `top`, `bottom`, `left`, `right` the safe area insets.
+Always dark, the screen stays awake, and nothing moves but the numbers and the map. `DriveLayout`
+works out every size from the window alone.
 
-### Portrait
+- **Upright:** the board above the map, the controls in a row at the bottom.
+- **Wide:** the board on the left, the map beside it, the controls in a column at the right.
+- **iPhone Duo:** closed and upright, too, the controls stand at the right, under the clock. Open,
+  board and map meet at the fold.
 
-Top to bottom, edge to edge, starting below `top`:
+**The board,** from the top:
 
-| Part | Height | 393 x 852 |
-| --- | --- | --- |
-| Sign block | `S = min(0.54 W, 0.28 H, 230)` | 212 |
-| Distance band | `clamp(0.108 H, 72, 98)` | 92 |
-| Countdown bar | 8 | 8 |
-| After that | `clamp(0.094 H, 64, 84)` | 80 |
-| Map | what is left | 291 |
-| Controls | 8 + 68 + 8, less the last 8 when `bottom` > 0, plus `bottom` | 110 |
+1. The next corner: its arrow and `mark` in `coal`, on its colour. The colour does not run behind
+   the clock.
+2. The distance to it, as large as fits; "Now" below 5 m. Beside it the rest of the note, and "over
+   crest" or "after crest" with the crest's sign until that is passed.
+3. The countdown: a bar in the corner's colour that shrinks over the last 300 m.
+4. The corners after it, two or three side by side: the road between, the sign, the number. Where
+   there is room they are a list, each with the rest of its note. These distances do not count down.
 
-- **Sign block:** filled with the grade colour, ink #121412. `CornerSign` S x S at the left. In the remaining width `R = W - S`, centred, `mark(corner)`, heavy:
-  a number at `min(0.98 S, 1.15 R)`; `"5›3"` at `0.5 R`, tracking -4%; a word at `0.24 R`, tracking -2%. One line, `minimumScaleFactor(0.7)`.
-- **Distance band:** 16 side margins. Distance to the corner's entry at 0.78 of the band's height, heavy, white, with the unit 24 pt semibold after it. Under 5 m, or while
-  in the corner: "Now". At the right, `rest(corner)`: 26 pt bold, right-aligned, two lines at most, truncated. The distance never shrinks for it.
-- **Countdown bar:** `driveTrack` with a grade-coloured bar from the left, width `min(1, distance / 300)`.
-- **After that:** three equal cells, 1 pt `driveLine` between and below. Sign 52 (46 when W < 390) on its grade colour, 8 gap, then `link(previous, corner)` (16 pt) over
-  `numberMark(corner)` (32 pt heavy, grade colour). These distances are fixed; they do not count down. Fewer corners: empty cells.
-- Muted corners never appear.
-- **Night:** when the system is in dark appearance, the sign block and small signs swap to `driveGround` with a border (4 pt, small signs 2 pt) and ink in
-  the grade colour. Read the system appearance from outside the forced dark scheme.
-- **No more corners:** the sign block, band and bar become one block of the same total height: "No more corners" (26 pt bold) over the distance to the finish, unit "m to finish"
-  or "mi to finish". The row below stays, empty.
+After the last corner: "No more corners" and the distance to the finish.
 
-### Controls
+**At night** (the system's appearance, asked of the screen in use) colour and ink change places:
+signs are in the grade's colour on `coal`, without frames, and the map is dimmed further.
 
-`driveLine` 1 pt on top. Three columns, `1fr 78 1fr`, gap 8, 8 side margins:
+**Controls:** the speed; "Voice" or "Muted", which is the same setting as "Speak the notes"; and
+"Stop". Stop asks first: for 6 seconds "Keep going" takes its place and "End drive" that of the
+voice, so that a double tap changes nothing. Notes go on meanwhile.
 
-- **Stop:** `driveButton`, radius 14, 68 high, 20 pt bold; a 20 pt `red` square, radius 3, with a 2 pt white outline, then "Stop".
-- **Speed:** 28 pt bold number over "mph" (14 pt, `driveSoft`). In the demo, "mph, demo".
-- **Voice:** `speaker.wave.2.fill` "Voice", or `speaker.slash.fill` "Muted". It changes the same setting as "Speak the notes". VoiceOver: "Voice", value "On" or "Off".
+**When notes are paused** a message fills the board, exactly, so that the map stays where it is.
 
-**Stop** swaps the whole bar for "Keep going" (`driveButton`, on the left where Stop was) and "End drive" (`red`), half each. A double tap or a bump
-therefore changes nothing. It swaps back after 6 seconds. Notes keep running meanwhile. Light haptic on Stop, none elsewhere.
+| `status` | Colour | Title | Text |
+| --- | --- | --- | --- |
+| `waiting` | `coal` | Waiting for GPS | Notes start once your position is known. |
+| `locating`, before setting off | `coal` | Set off | Follow the line on the map. Notes start as you join it. |
+| `locating` | `coal` | Finding your place | Notes start once it’s clear where you are on the route. |
+| `weakGPS` | `coal` | Weak GPS | Notes are paused until the signal improves. |
+| `off` | `signal` | Off route | Notes are paused. Rejoin the line on the map. |
+| `wrongWay` | `danger` | Wrong way | Notes are paused. You’re going back along the route. |
+| `finished` | `coal` | Finish | End of the route. |
 
-### When notes are paused
+Until the car has set off, the first corner is shown below the message. VoiceOver reads the message
+when it changes.
 
-For every status but `on`, one block replaces the sign block, band, bar and "After that", at exactly their total height, so the map never moves. It fills up
-behind the status bar. Padding 24, left-aligned, centred vertically, gap 16: symbol 112, title 56 pt heavy (`minimumScaleFactor(0.6)`, two lines), detail `.title2`.
+## 8. Voice
 
-| Status | Background, ink | Symbol | Title | Detail |
-| --- | --- | --- | --- | --- |
-| `waiting` | `driveGround`, white | target | Waiting for GPS | Notes start once your position is known. |
-| `locating` | `driveGround`, white | target | Finding your place | Notes start once it’s clear where you are on the route. |
-| `weak-gps` | `driveGround`, white | target | Weak GPS | Notes are paused until the signal improves. |
-| `off` | `yellow`, #121412 | fork | Off route | Notes are paused. Rejoin the line on the map. |
-| `wrong-way` | `red`, white | U-turn | Wrong way | Notes are paused. You’re going back along the route. |
-| `finished` | `driveGround`, white | flag | Finish | End of the route. |
+- George says the notes from recordings in the app: the voice bm_george of Kokoro-82M (Apache 2.0),
+  made by `scripts/voice`. If any word of a phrase has no recording, as in a typed remark, the
+  iPhone's own voice says all of it.
+- A new phrase always replaces the one being said. A voice that sticks is given up after half as
+  long again as the phrase should take, plus 1.5 seconds.
+- Music gets quieter while he speaks, and is given its volume back 1.2 seconds after the last word.
+  Podcasts pause.
+- "Notes ready" is said before a drive, which also shows that the voice works.
+- What is touched to be heard is said even when the notes are off.
 
-Symbols: target is two circles, radii 42 and 16 in a 100 box, stroke 10; fork `arrow.triangle.branch`; U-turn `arrow.uturn.down`; flag `flag.checkered`. SF Symbols heavy, fitted to 112.
-Announce the title and detail to VoiceOver on change. If permission is withdrawn during a drive, end it and show the Location is off sheet over Home.
+## 9. Looking at it
 
-### Landscape
-
-Two columns: board `0.54 W`, map side `0.46 W`, 1 pt `driveLine` between.
-
-- **Board**, full height, colours running to the screen edges with content inset by `left`: sign block (what is left, 207 at 852 x 393), distance band `0.21 H`, bar 8, After that `0.19 H`,
-  then `bottom`. `S = min(0.5 (0.54 W - left), 0.52 H)`; `R` is the rest of the board. Distance at 0.8 of the band's height.
-- **Map side:** map, then the controls with `right` and `bottom` insets, middle column 72, 18 pt labels. Below 700 wide show only the Stop square and the speaker, keeping their labels for VoiceOver.
-- Paused block: fills the board, symbol 88, title 48.
-
-### Motion
-
-Values change without animation, except the countdown bar (linear, 0.1 s) and the map camera. A new corner replaces the last at once. With Reduce Motion
-the camera steps with each position fix instead of gliding.
-
-## 8. System wording
-
-- `NSLocationWhenInUseUsageDescription`: "Pace Notes uses your position to plan routes from here and to call each corner before you reach it."
-- App name "Pace Notes". Demo route name "Demo stage".
-- Shared file: `drive-YYYY-MM-DD-HH-mm.json`.
-- Corrections cannot be stored: alert "Couldn’t save your change", "Your notes will be lost when the app closes.", button "OK".
+In a debug build, `-show` opens a screen on the demo road, with invented crests: `home`, `words`,
+`failed`, `route`, `route-offline`, `notes`, `edit`, `settings`, `finish`, `drive`, `drive-ready`,
+or `drive-1560`, held still at that many metres. To that last one can be added `-waiting`, `-lost`,
+`-weak`, `-off`, `-wrong`, `-finish` or `-wide`. `-as 393x852` draws the app at another phone's
+size, on an open Duo. Look at each screen closed, open, turned, bent, by day, at night and at the
+largest text size.

@@ -14,9 +14,10 @@ struct RouteMap: UIViewRepresentable {
     }
 
     let route: Route
-    /// Corners that get a marker. Nil means every one that is called.
+    /// Corners and crests that get a marker. Nil means every one that is called.
     var marked: [String]?
     var follows = false
+    var isNight = false
     var car: Car?
     /// Turned off when the person moves the map.
     var isFollowing: Binding<Bool> = .constant(true)
@@ -41,6 +42,7 @@ struct RouteMap: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.isFollowing = isFollowing
+        coordinator.isNight = isNight
         coordinator.reduceMotion = reduceMotion
         coordinator.show(route)
         coordinator.mark(marked)
@@ -70,8 +72,17 @@ private final class Stripe: MKMultiPolyline {
 }
 
 private final class Marker: MKPointAnnotation {
-    enum Kind { case start, finish, corner(Corner), car, rough }
+    enum Kind { case start, finish, corner(Corner), crest(Crest), car, rough }
     let kind: Kind
+
+    /// The corner's or the crest's.
+    var id: String? {
+        switch kind {
+        case .corner(let corner): corner.id
+        case .crest(let crest): crest.id
+        default: nil
+        }
+    }
 
     init(_ kind: Kind, _ point: Point) {
         self.kind = kind
@@ -85,15 +96,20 @@ extension RouteMap {
     final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         var isFollowing: Binding<Bool> = .constant(true)
         var reduceMotion = false
+        var isNight = false { didSet { if isNight != oldValue { dim() } } }
 
         private weak var map: MKMapView?
         private var follows = false
         private var link: CADisplayLink?
         private var route: Route?
         private var marked: [String]?
-        private var cornerMarkers: [Marker] = []
+        private var noteMarkers: [Marker] = [] // the most important first
+        private var tiles: [Marker] = [] // those of them on the map now
         private var carMarker: Marker?
         private var roughCircle: MKCircle?
+        /// While driving it lies between the map and the route, so that streets and names do not draw the eye.
+        private var veil: MKPolygon?
+        private var plain: Stripe? // the route between corners
 
         private var car: Car?
         private var shown: (point: Point, heading: Double, ahead: Double)? // eases towards `car`
@@ -133,7 +149,8 @@ extension RouteMap {
 
         func show(_ route: Route) {
             guard let map else { return }
-            if let old = self.route, old.path.points == route.path.points, old.corners == route.corners { return }
+            if let old = self.route, old.path.points == route.path.points, old.corners == route.corners,
+               old.crests == route.crests { return }
             let isNewRoad = self.route?.path.points != route.path.points
             self.route = route
             map.removeOverlays(map.overlays)
@@ -143,19 +160,32 @@ extension RouteMap {
 
             let road = [MKPolyline(route.path.points)]
             let (casing, width) = follows ? (20.0, 14.0) : (11, 7)
-            var stripes = [
-                stripe(road, UIColor(0x121412), casing, .round),
-                stripe(road, .white, width, .round),
-            ]
+            let plain = stripe(road, .white, width, .round)
+            self.plain = plain
+            var stripes = [stripe(road, UIColor(0x121412), casing, .round), plain]
             let called = route.corners.filter { !$0.muted }
             for (grade, corners) in Dictionary(grouping: called, by: \.tightGrade) {
                 let bends = corners.map { MKPolyline(route.path.slice(from: $0.entry, to: $0.exit)) }
                 stripes.append(stripe(bends, .grade(grade), width, .butt))
             }
-            map.addOverlays(stripes, level: .aboveRoads)
+            if follows {
+                let world = MKMapRect.world
+                let ends = [
+                    (world.minX, world.minY), (world.maxX, world.minY), (world.maxX, world.maxY), (world.minX, world.maxY),
+                ]
+                let veil = MKPolygon(points: ends.map { MKMapPoint(x: $0.0, y: $0.1) }, count: ends.count)
+                self.veil = veil
+                map.addOverlay(veil, level: .aboveLabels)
+            }
+            map.addOverlays(stripes, level: follows ? .aboveLabels : .aboveRoads)
             let points = route.path.points
-            map.addAnnotations([Marker(.start, points[0]), Marker(.finish, points[points.count - 1])])
-            cornerMarkers = called.map { Marker(.corner($0), $0.at) }
+            let ends = [Marker(.finish, points[points.count - 1]), Marker(.start, points[0])]
+            // The next corner matters most while driving, the tightest when looking at all of the route.
+            let ranked = follows ? called : called.sorted { $0.tightGrade < $1.tightGrade }
+            noteMarkers = (follows ? [] : ends) + ranked.map { Marker(.corner($0), $0.at) }
+                + route.crests.filter { !$0.muted }.map { Marker(.crest($0), $0.at) }
+            if follows { map.addAnnotations(ends) }
+            tiles = []
             marked = []
             if isNewRoad { showAll() }
         }
@@ -169,17 +199,37 @@ extension RouteMap {
         func mark(_ ids: [String]?) {
             guard let map, ids != marked else { return }
             marked = ids
-            map.removeAnnotations(cornerMarkers)
-            map.addAnnotations(cornerMarkers.filter { marker in
-                guard let ids, case .corner(let corner) = marker.kind else { return true }
-                return ids.contains(corner.id)
-            })
+            if let ids { put(noteMarkers.filter { ids.contains($0.id ?? "") }, on: map) } else { arrange(on: map) }
+        }
+
+        /// Those that stay are not touched, or they would blink.
+        private func put(_ new: [Marker], on map: MKMapView) {
+            let old = tiles
+            if new == old { return }
+            tiles = new
+            map.removeAnnotations(old.filter { !new.contains($0) })
+            map.addAnnotations(new.filter { !old.contains($0) })
+        }
+
+        /// At night the map gives way further, and white no longer outshines the colours of the corners.
+        private func dim() {
+            for overlay in [veil, plain] as [MKOverlay?] {
+                guard let overlay, let renderer = map?.renderer(for: overlay) as? MKOverlayPathRenderer else { continue }
+                dim(renderer)
+                renderer.setNeedsDisplay()
+            }
+        }
+
+        private func dim(_ renderer: MKOverlayPathRenderer) {
+            if renderer.overlay === veil { renderer.alpha = isNight ? 0.6 : 0.4 }
+            if renderer.overlay === plain { renderer.strokeColor = isNight ? UIColor(0x9AA19A) : .white }
         }
 
         private func showAll() {
             guard let map, let route, map.bounds.width > 0 else { return }
             let rect = MKPolyline(route.path.points).boundingMapRect
-            let padding = UIEdgeInsets(top: 40, left: 40, bottom: 40, right: 40)
+            let edge = min(40, map.bounds.height / 5) // very large text leaves a low map
+            let padding = UIEdgeInsets(top: edge, left: edge, bottom: edge, right: edge)
             map.setVisibleMapRect(rect, edgePadding: padding, animated: false)
         }
 
@@ -240,6 +290,56 @@ extension RouteMap {
             }
         }
 
+        nonisolated func mapViewDidChangeVisibleRegion(_ map: MKMapView) {
+            MainActor.assumeIsolated { arrange(on: map) }
+        }
+
+        nonisolated func mapView(_ map: MKMapView, didAdd views: [MKAnnotationView]) {
+            MainActor.assumeIsolated { arrange(on: map) }
+        }
+
+        /// Keeps tiles whole and apart. While driving, all that are marked stay until their corner is passed. On the map
+        /// of the whole route those with no room for them wait, the least important first, until somebody zooms in.
+        private func arrange(on map: MKMapView) {
+            if !follows {
+                var taken: [CGRect] = []
+                put(noteMarkers.filter { marker in
+                    guard map.bounds.contains(map.convert(marker.coordinate, toPointTo: map)) else { return false }
+                    let box = box(of: marker, on: map).insetBy(dx: 3, dy: 3)
+                    if taken.contains(where: { $0.intersects(box) }) { return false }
+                    taken.append(box)
+                    return true
+                }, on: map)
+            }
+            for (i, marker) in tiles.enumerated() {
+                guard let view = map.view(for: marker) else { continue }
+                let place = map.convert(marker.coordinate, toPointTo: map)
+                let box = box(of: marker, on: map)
+                view.centerOffset = CGPoint(x: box.midX - place.x, y: box.midY - place.y)
+                view.zPriority = MKAnnotationViewZPriority(Float(max(1, 900 - i)))
+            }
+        }
+
+        /// Where a tile goes, with some room around it. The edge of the map never cuts it: it moves in while its place is
+        /// on the map, and out when it is not. It stays off Apple's marks at the bottom left.
+        private func box(of marker: Marker, on map: MKMapView) -> CGRect {
+            func shift(_ place: CGFloat, _ end: CGFloat, _ size: CGFloat) -> CGFloat {
+                if place < 0 { return min(place, -size / 2) }
+                if place > end { return max(place, end + size / 2) }
+                return min(max(place, size / 2), end - size / 2)
+            }
+            let place = map.convert(marker.coordinate, toPointTo: map)
+            let image = image(of: marker).size
+            let size = CGSize(width: image.width + 8, height: image.height + 8)
+            let marks = CGSize(width: map.safeAreaInsets.left + 100, height: map.safeAreaInsets.bottom + 28)
+            let x = shift(place.x, map.bounds.width, size.width)
+            var y = shift(place.y, map.bounds.height, size.height)
+            if map.bounds.contains(place) && x - size.width / 2 < marks.width {
+                y = min(y, map.bounds.height - marks.height - size.height / 2)
+            }
+            return CGRect(x: x - size.width / 2, y: y - size.height / 2, width: size.width, height: size.height)
+        }
+
         private func rad(_ degrees: Double) -> Double { degrees * .pi / 180 }
 
         /// Learns how much map a camera distance really shows.
@@ -264,6 +364,13 @@ extension RouteMap {
                 renderer.lineWidth = stripe.width
                 renderer.lineCap = stripe.cap
                 renderer.lineJoin = .round
+                dim(renderer)
+                return renderer
+            }
+            if overlay === veil {
+                let renderer = MKPolygonRenderer(overlay: overlay)
+                renderer.fillColor = UIColor(0x121412)
+                dim(renderer)
                 return renderer
             }
             let renderer = MKCircleRenderer(overlay: overlay)
@@ -283,24 +390,26 @@ extension RouteMap {
                 ?? MKAnnotationView(annotation: marker, reuseIdentifier: "marker")
             view.annotation = marker
             view.transform = .identity
-            view.collisionMode = .rectangle
+            view.centerOffset = .zero
+            view.collisionMode = .none // `arrange` sees to it
             view.displayPriority = .required
-            view.zPriority = .defaultUnselected
+            view.zPriority = .min
             view.isEnabled = false
             view.isAccessibilityElement = false
-            switch marker.kind {
-            case .start: view.image = .dot(16)
-            case .rough: view.image = .dot(18)
-            case .finish: view.image = .finish
-            case .car:
-                view.image = .car
-                view.zPriority = .max
-            case .corner(let corner):
-                view.image = .corner(corner.tightGrade, size: follows ? 32 : 26, text: follows ? 20 : 15)
-                // Where markers would overlap, MapKit keeps the higher priority: the tighter corner.
-                view.displayPriority = MKFeatureDisplayPriority(Float(900 - 100 * corner.tightGrade))
-            }
+            view.image = image(of: marker)
+            if case .car = marker.kind { view.zPriority = .max }
             return view
+        }
+
+        private func image(of marker: Marker) -> UIImage {
+            switch marker.kind {
+            case .start: .start
+            case .rough: .rough
+            case .finish: .finish
+            case .car: .car
+            case .crest: follows ? .largeCrest : .smallCrest
+            case .corner(let corner): .corner(corner.tightGrade, size: follows ? 40 : 26, text: follows ? 27 : 15)
+            }
         }
     }
 }
@@ -319,7 +428,10 @@ private extension UIImage {
         return UIGraphicsImageRenderer(size: size).image { _ in draw(CGRect(origin: .zero, size: size)) }
     }
 
-    static func dot(_ size: CGFloat) -> UIImage {
+    static let start = dot(16)
+    static let rough = dot(18)
+
+    private static func dot(_ size: CGFloat) -> UIImage {
         drawn(size) { box in
             let circle = UIBezierPath(ovalIn: box.insetBy(dx: 1.5, dy: 1.5))
             circle.lineWidth = 3
@@ -350,6 +462,23 @@ private extension UIImage {
         arrow.lineWidth = 4
         arrow.lineJoinStyle = .round
         fill(arrow, .white)
+    }
+
+    static let smallCrest = crest(CGSize(width: 28, height: 20))
+    static let largeCrest = crest(CGSize(width: 46, height: 32))
+
+    /// Dark, so that it is not taken for a grade.
+    private static func crest(_ size: CGSize) -> UIImage {
+        drawn(size.width, size.height) { box in
+            let tile = UIBezierPath(roundedRect: box.insetBy(dx: 1, dy: 1), cornerRadius: 4)
+            tile.lineWidth = 2
+            UIColor(0x121412).setFill()
+            UIColor.white.setStroke()
+            tile.fill()
+            tile.stroke()
+            UIColor.white.setFill()
+            UIBezierPath(cgPath: CrestMark().path(in: box.insetBy(dx: 5, dy: 5)).cgPath).fill()
+        }
     }
 
     private static var corners: [Int: UIImage] = [:]

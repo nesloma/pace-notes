@@ -6,6 +6,7 @@ struct Preferences: Codable, Equatable {
     var prefersWinding = true
     var sound = true
     var loop = LoopSize.medium
+    var findsCrests = true
 }
 
 extension Preferences {
@@ -16,6 +17,7 @@ extension Preferences {
         prefersWinding = (try? saved.decode(Bool.self, forKey: .prefersWinding)) ?? prefersWinding
         sound = (try? saved.decode(Bool.self, forKey: .sound)) ?? sound
         loop = (try? saved.decode(LoopSize.self, forKey: .loop)) ?? loop
+        findsCrests = (try? saved.decode(Bool.self, forKey: .findsCrests)) ?? findsCrests
     }
 }
 

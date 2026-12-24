@@ -15,8 +15,19 @@ public struct Change: Codable, Equatable, Sendable {
     }
 }
 
-public struct Corner: Codable, Equatable, Identifiable, Sendable {
+/// What can be called: a corner or a crest.
+public protocol Note: Placed, Sendable {
     /// Unique within one route only.
+    var id: String { get }
+    /// Metres along the path.
+    var entry: Double { get }
+    var exit: Double { get }
+    /// Metres along the path to the crest in a corner, or to the one that hides it.
+    var crest: Double? { get }
+    var muted: Bool { get }
+}
+
+public struct Corner: Note, Codable, Equatable, Identifiable {
     public var id: String
     public var dir: Direction
     /// The grade to speak first. 1 is tightest, 6 gentlest.
@@ -41,6 +52,28 @@ public struct Corner: Codable, Equatable, Identifiable, Sendable {
     public var reviewed = false
     public var muted = false
     public var remark: String?
+    /// Set by joinCrests.
+    public var crest: Double?
+}
+
+/// Where the road drops out of a driver's sight: like a corner of no length.
+public struct Crest: Note, Codable, Equatable, Identifiable {
+    public var id: String
+    public var entry: Double
+    public var exit: Double { entry }
+    /// The crest, and the direction of travel there.
+    public var at: Point
+    public var heading: Double
+    /// Set by reviewCrests.
+    public var muted = false
+    public var crest: Double? { nil }
+
+    public init(id: String, entry: Double, at: Point, heading: Double) {
+        self.id = id
+        self.entry = entry
+        self.at = at
+        self.heading = heading
+    }
 }
 
 public struct Route: Sendable {
@@ -49,14 +82,19 @@ public struct Route: Sendable {
     public var kind: Kind
     public var path: Path
     public var corners: [Corner]
+    /// Empty if the heights of the road are not known.
+    public var crests: [Crest]
     /// Seconds, when known.
     public var duration: Double?
 
-    public init(name: String, kind: Kind, path: Path, corners: [Corner], duration: Double? = nil) {
+    public init(
+        name: String, kind: Kind, path: Path, corners: [Corner], crests: [Crest] = [], duration: Double? = nil
+    ) {
         self.name = name
         self.kind = kind
         self.path = path
         self.corners = corners
+        self.crests = crests
         self.duration = duration
     }
 }

@@ -9,5 +9,6 @@ test("the engine still gives the recorded answers (if a change is intended: npm 
   assert.deepEqual(current.corners, recorded.corners);
   assert.deepEqual(current.legs, recorded.legs);
   assert.deepEqual(current.review, recorded.review);
+  assert.deepEqual(current.crests, recorded.crests);
   assert.deepEqual(current.drives, recorded.drives);
 });

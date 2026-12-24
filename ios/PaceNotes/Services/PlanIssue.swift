@@ -11,6 +11,8 @@ struct PlanIssue: Error, Equatable {
         title: "No good loop from here", text: "Try another length, or start somewhere else.")
     static let noRoute = PlanIssue(
         title: "No road route there", text: "Try a different place.", remedy: .none)
+    static let noPlaces = PlanIssue(
+        symbol: "magnifyingglass", title: "No places found", text: "Try adding a town.", remedy: .none)
     static let placeNotFound = PlanIssue(
         title: "Couldn’t find that place", text: "Try adding a town.", remedy: .none)
     static let alreadyThere = PlanIssue(

@@ -5,7 +5,8 @@ import Observation
 @MainActor @Observable
 final class PlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
     private(set) var matches: [MKLocalSearchCompletion] = []
-    private(set) var foundNothing = false
+    /// Why there are none.
+    private(set) var issue: PlanIssue?
 
     private let completer = MKLocalSearchCompleter()
 
@@ -16,7 +17,7 @@ final class PlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
     }
 
     func update(_ text: String) {
-        foundNothing = false
+        issue = nil
         if text.isEmpty { matches = [] }
         completer.queryFragment = text
     }
@@ -26,11 +27,16 @@ final class PlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
     nonisolated func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
         MainActor.assumeIsolated {
             matches = self.completer.results
-            foundNothing = matches.isEmpty && !self.completer.queryFragment.isEmpty
+            issue = matches.isEmpty && !self.completer.queryFragment.isEmpty ? .noPlaces : nil
         }
     }
 
     nonisolated func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
-        MainActor.assumeIsolated { matches = [] }
+        let issue = explain(error, notFound: .noPlaces) as? PlanIssue
+        MainActor.assumeIsolated {
+            guard let issue else { return } // newer text took its place
+            matches = []
+            self.issue = issue
+        }
     }
 }

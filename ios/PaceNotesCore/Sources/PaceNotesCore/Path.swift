@@ -10,6 +10,7 @@ private let overshoot = 15.0 // metres
 private let reversal = 150.0 // degrees
 
 private let samePlace = 15.0 // metres along the path
+private let tie = 1e-6 // metres: this close is the same distance, which each engine rounds its own way
 
 /// A polyline measured by `s`, the distance in metres from its start.
 public struct Path: Sendable {
@@ -106,8 +107,8 @@ public struct Path: Sendable {
         return feet.indices.filter { i in
             let foot = feet[i]
             if foot.lateral > reach { return false }
-            if i > 0, feet[i - 1].lateral < foot.lateral, yields(foot, to: feet[i - 1]) { return false }
-            if i < feet.count - 1, feet[i + 1].lateral <= foot.lateral, yields(foot, to: feet[i + 1]) { return false }
+            if i > 0, feet[i - 1].lateral < foot.lateral - tie, yields(foot, to: feet[i - 1]) { return false }
+            if i < feet.count - 1, feet[i + 1].lateral < foot.lateral - tie, yields(foot, to: feet[i + 1]) { return false }
             return true
         }.map { feet[$0] }
     }

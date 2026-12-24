@@ -1,20 +1,15 @@
 import { clamp, travel } from "./geo.js";
+import { GRID, Pace, SPEEDING_UP } from "./pace.js";
 import { pointAt } from "./path.js";
 
-const CRUISE = 20; // m/s
-const CORNERING = 3; // m/s², comfortable sideways
-const ACCELERATING = 2; // m/s²
-const BRAKING = 2.5; // m/s²
-const CREEP = 3; // m/s, the slowest any corner is taken
-const GRID = 5; // metres
 const TICK = 0.1; // seconds
 
-/** A car that drives a route by itself and reports GPS fixes. */
+/** A car that drives a route by itself, as `Pace` expects of a driver it has not yet seen, and reports GPS fixes. */
 export class SimCar {
   /** `noise` is the standard deviation of the position error in metres, per axis. */
   constructor(route, { seed = 1, noise = 0 } = {}) {
     this.path = route.path;
-    this.limits = speedLimits(route);
+    this.limits = new Pace(route.corners).limits(0, route.path.length);
     this.noise = noise;
     this.random = randomNumbers(seed);
     this.time = 0;
@@ -27,7 +22,7 @@ export class SimCar {
     let left = dt;
     while (left > 1e-9 && this.s < this.path.length) {
       const tick = Math.min(TICK, left);
-      this.speed = Math.min(this.speed + ACCELERATING * tick, this.limitAt(this.s));
+      this.speed = Math.min(this.speed + SPEEDING_UP * tick, this.limitAt(this.s));
       this.s = Math.min(this.path.length, this.s + this.speed * tick);
       left -= tick;
     }
@@ -59,22 +54,6 @@ export class SimCar {
     const size = Math.sqrt(-2 * Math.log(1 - this.random()));
     return size * Math.cos(2 * Math.PI * this.random());
   }
-}
-
-/** Speed allowed every GRID metres: slow enough for each corner and for braking to the next. */
-function speedLimits({ path, corners }) {
-  const limits = new Array(Math.ceil(path.length / GRID) + 1).fill(CRUISE);
-  for (const { entry, exit, radius } of corners) {
-    const speed = Math.max(CREEP, Math.sqrt(CORNERING * radius));
-    const last = Math.min(limits.length - 1, Math.ceil(exit / GRID));
-    for (let i = Math.max(0, Math.floor(entry / GRID)); i <= last; i += 1) {
-      limits[i] = Math.min(limits[i], speed);
-    }
-  }
-  for (let i = limits.length - 2; i >= 0; i -= 1) {
-    limits[i] = Math.min(limits[i], Math.sqrt(limits[i + 1] ** 2 + 2 * BRAKING * GRID));
-  }
-  return limits;
 }
 
 /** Repeatable random numbers in [0, 1) (Park-Miller). */
