@@ -6,24 +6,48 @@
 	objectVersion = 77;
 	objects = {
 		A10000000000000000000001 /* PaceNotesCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000002 /* PaceNotesCore */; };
+		A10000000000000000000014 /* PaceNotesCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000002 /* PaceNotesCore */; };
+		A10000000000000000000015 /* Live.appex in Embed Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* Live.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A10000000000000000000016 /* Live.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Live.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000017 /* Live.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Live.plist; sourceTree = "<group>"; };
+		A10000000000000000000018 /* Live */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Live; sourceTree = "<group>"; };
+		A10000000000000000000019 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
+		A1000000000000000000001A /* Embed Extensions */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (A10000000000000000000015 /* Live.appex in Embed Extensions */, ); name = "Embed Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+		A1000000000000000000001B /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000014 /* PaceNotesCore in Frameworks */, ); runOnlyForDeploymentPostprocessing = 0; };
+		A1000000000000000000001C /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A1000000000000000000001D /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A1000000000000000000000D /* Project object */; proxyType = 1; remoteGlobalIDString = A1000000000000000000001F; remoteInfo = Live; };
+		A1000000000000000000001E /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = A1000000000000000000001F /* Live */; targetProxy = A1000000000000000000001D /* PBXContainerItemProxy */; };
 		A10000000000000000000003 /* PaceNotes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PaceNotes.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000005 /* PaceNotes */ = {isa = PBXFileSystemSynchronizedRootGroup; path = PaceNotes; sourceTree = "<group>"; };
 		A10000000000000000000006 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001 /* PaceNotesCore in Frameworks */, ); runOnlyForDeploymentPostprocessing = 0; };
-		A10000000000000000000007 = {isa = PBXGroup; children = (A10000000000000000000005 /* PaceNotes */, A10000000000000000000004 /* Info.plist */, A10000000000000000000008 /* Products */, ); sourceTree = "<group>"; };
-		A10000000000000000000008 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000003 /* PaceNotes.app */, ); name = Products; sourceTree = "<group>"; };
+		A10000000000000000000007 = {isa = PBXGroup; children = (A10000000000000000000005 /* PaceNotes */, A10000000000000000000018 /* Live */, A10000000000000000000019 /* Shared */, A10000000000000000000004 /* Info.plist */, A10000000000000000000017 /* Live.plist */, A10000000000000000000008 /* Products */, ); sourceTree = "<group>"; };
+		A10000000000000000000008 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000003 /* PaceNotes.app */, A10000000000000000000016 /* Live.appex */, ); name = Products; sourceTree = "<group>"; };
 		A10000000000000000000009 /* PaceNotes */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A1000000000000000000000A /* target configurations */;
-			buildPhases = (A1000000000000000000000B /* Sources */, A10000000000000000000006 /* Frameworks */, A1000000000000000000000C /* Resources */, );
+			buildPhases = (A1000000000000000000000B /* Sources */, A10000000000000000000006 /* Frameworks */, A1000000000000000000000C /* Resources */, A1000000000000000000001A /* Embed Extensions */, );
 			buildRules = ();
-			dependencies = ();
-			fileSystemSynchronizedGroups = (A10000000000000000000005 /* PaceNotes */, );
+			dependencies = (A1000000000000000000001E /* PBXTargetDependency */, );
+			fileSystemSynchronizedGroups = (A10000000000000000000005 /* PaceNotes */, A10000000000000000000019 /* Shared */, );
 			name = PaceNotes;
 			packageProductDependencies = (A10000000000000000000002 /* PaceNotesCore */, );
 			productName = PaceNotes;
 			productReference = A10000000000000000000003 /* PaceNotes.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A1000000000000000000001F /* Live */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000020 /* Live configurations */;
+			buildPhases = (A1000000000000000000001C /* Sources */, A1000000000000000000001B /* Frameworks */, );
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A10000000000000000000018 /* Live */, A10000000000000000000019 /* Shared */, );
+			name = Live;
+			packageProductDependencies = (A10000000000000000000002 /* PaceNotesCore */, );
+			productName = Live;
+			productReference = A10000000000000000000016 /* Live.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		A1000000000000000000000D /* Project object */ = {
 			isa = PBXProject;
@@ -39,7 +63,7 @@
 			productRefGroup = A10000000000000000000008 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A10000000000000000000009 /* PaceNotes */, );
+			targets = (A10000000000000000000009 /* PaceNotes */, A1000000000000000000001F /* Live */, );
 		};
 		A1000000000000000000000B /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A1000000000000000000000C /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -87,6 +111,7 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Pace Notes";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Pace Notes uses your location to plan routes from where you are and to call each corner as you reach it.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -113,6 +138,7 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Pace Notes";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Pace Notes uses your location to plan routes from where you are and to call each corner as you reach it.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -125,6 +151,47 @@
 			};
 			name = Release;
 		};
+		A10000000000000000000021 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Live.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Pace Notes";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.fyga.pacenotes.Live;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A10000000000000000000022 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Live.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Pace Notes";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.fyga.pacenotes.Live;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		A10000000000000000000020 /* Live configurations */ = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000021 /* Debug */, A10000000000000000000022 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A1000000000000000000000A /* target configurations */ = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000012 /* Debug */, A10000000000000000000013 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A1000000000000000000000E /* project configurations */ = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000010 /* Debug */, A10000000000000000000011 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A1000000000000000000000F /* PaceNotesCore */ = {isa = XCLocalSwiftPackageReference; relativePath = PaceNotesCore; };

@@ -11,15 +11,17 @@ struct Pause {
     var reason = CPNavigationSession.PauseReason.locating
     var title: String
     var detail: String
-    var background = Color.coal
-    var ink = Color.white
+    var tone = Tone.plain
+    /// Whether asking for another way makes sense.
+    var canReroute = false
 
-    init?(_ status: Drive.Status, hasSetOff: Bool, isRerouting: Bool) {
+    /// `issue` is why no other way was found, if one has been looked for.
+    init?(_ status: Drive.Status, hasSetOff: Bool, isRerouting: Bool, _ issue: PlanIssue? = nil) {
         switch status {
         case .off where isRerouting, .wrongWay where isRerouting:
-            (title, detail) = ("Finding a way", "Looking for a way back to your route.")
+            (title, detail) = ("Finding a way", "Looking for another way from here.")
             reason = .rerouting
-            (symbol, background, ink) = (.system("arrow.triangle.branch"), .signal, .coal)
+            (symbol, tone) = (.system("arrow.triangle.branch"), .signal)
         case .on:
             return nil
         case .waiting:
@@ -32,17 +34,30 @@ struct Pause {
         case .weakGPS:
             (title, detail) = ("Weak GPS", "Notes are paused until the signal improves.")
         case .off:
-            (title, detail) = ("Off route", "Notes start again once you’re back on the line on the map.")
+            (title, detail) = ("Off route", issue?.whenRerouting ?? "Rejoin the line on the map, or take a new route.")
+            canReroute = true
             reason = .proceedToRoute
-            (symbol, background, ink) = (.system("arrow.triangle.branch"), .signal, .coal)
+            (symbol, tone) = (.system("arrow.triangle.branch"), .signal)
         case .wrongWay:
-            (title, detail) = ("Wrong way", "Notes are paused. The route goes the other way.")
+            (title, detail) = ("Wrong way", issue?.whenRerouting ?? "Notes are paused. The route goes the other way.")
+            canReroute = true
             reason = .proceedToRoute
-            (symbol, background) = (.system("arrow.uturn.down"), .danger)
+            (symbol, tone) = (.system("arrow.uturn.down"), .danger)
         case .finished:
             (title, detail) = ("Finish", "End of the route.")
             reason = .arrived
             symbol = .system("flag.checkered")
+        }
+    }
+}
+
+private extension PlanIssue {
+    /// It goes on trying by itself, so there is nothing to do about any of them.
+    var whenRerouting: String {
+        switch self {
+        case .offline: "No signal to look for another way. Trying again soon."
+        case .busy: "Maps is busy. Trying again soon."
+        default: "No other way found yet. Trying again soon."
         }
     }
 }

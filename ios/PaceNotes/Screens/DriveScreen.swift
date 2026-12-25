@@ -30,9 +30,7 @@ struct DriveScreen: View {
         }
     }
 
-    private var pause: Pause? {
-        Pause(model.view.status, hasSetOff: model.hasSetOff, isRerouting: model.isRerouting)
-    }
+    private var pause: Pause? { model.pause }
 
     // MARK: Layout
 
@@ -63,7 +61,7 @@ struct DriveScreen: View {
             // Before setting off there is time to read, and the first note is the one to know.
             PauseBlock(
                 pause: pause, layout: layout, first: model.hasSetOff ? nil : route.notes.first { !$0.muted && !($0 is Crest) },
-                path: route.path, wording: model.preferences.wording)
+                path: route.path, wording: model.preferences.wording, reroute: model.reroute)
         } else {
             Board(
                 next: model.view.next, path: route.path, toFinish: route.path.length - model.view.s,
@@ -341,7 +339,7 @@ private struct Words: View {
     }
 }
 
-private extension Drive.Upcoming {
+extension Drive.Upcoming {
     /// Where its crest is, seen from the corner. Nil once that is passed, or if a typed remark tells of it.
     var crestWords: String? {
         guard let crest, corner?.remark?.localizedCaseInsensitiveContains("crest") != true else { return nil }
@@ -371,11 +369,41 @@ private struct PauseBlock: View {
     let first: (any Note)?
     let path: PaceNotesCore.Path
     let wording: Wording
+    let reroute: () -> Void
 
     var body: some View {
         let isShort = layout.board.height < 420
-        let symbol: CGFloat = (isShort ? 80 : 112) / (first == nil ? 1 : 2)
         VStack(alignment: .leading, spacing: isShort ? 10 : 16) {
+            message(isShort).accessibilityElement(children: .combine)
+            if pause.canReroute { button }
+        }
+        .padding(first == nil ? 24 : 16)
+        .padding(.leading, layout.insets.leading)
+        .padding(.trailing, layout.insets.trailing)
+        .padding(.bottom, layout.insets.bottom)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .foregroundStyle(pause.tone.ink)
+        .background(pause.tone.background, ignoresSafeAreaEdges: []) // not behind the clock
+        .padding(.top, layout.insets.top)
+    }
+
+    /// Big enough to hit without looking for it.
+    private var button: some View {
+        Button(action: reroute) {
+            Label("Reroute", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                .font(.system(size: 28, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 72)
+                .background(Color.coal, in: .rect(cornerRadius: 14))
+        }
+        .buttonStyle(.pressed)
+        .accessibilityHint("Finds another way from here")
+    }
+
+    private func message(_ isShort: Bool) -> some View {
+        // Something else needs the room.
+        let symbol: CGFloat = (isShort ? 80 : 112) / (first == nil && !(isShort && pause.canReroute) ? 1 : 2)
+        return VStack(alignment: .leading, spacing: isShort ? 10 : 16) {
             Group {
                 switch pause.symbol {
                 case .target:
@@ -394,15 +422,6 @@ private struct PauseBlock: View {
             Text(pause.detail).font(.title2).dynamicTypeSize(...DynamicTypeSize.accessibility1).minimumScaleFactor(0.7)
             if let first { note(first, isShort ? 72 : 112) }
         }
-        .padding(first == nil ? 24 : 16)
-        .padding(.leading, layout.insets.leading)
-        .padding(.trailing, layout.insets.trailing)
-        .padding(.bottom, layout.insets.bottom)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .foregroundStyle(pause.ink)
-        .background(pause.background, ignoresSafeAreaEdges: []) // not behind the clock
-        .padding(.top, layout.insets.top)
-        .accessibilityElement(children: .combine)
     }
 
     private func note(_ note: any Note, _ size: CGFloat) -> some View {

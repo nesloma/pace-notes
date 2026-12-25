@@ -2,8 +2,8 @@ import Foundation
 
 /// The drawing of a corner or a turn: arrive from the bottom at the ball, leave by the arrow.
 /// Everything is in a 100 x 100 box, y down.
-public struct Sign: Equatable, Sendable {
-    public struct Spot: Equatable, Sendable {
+public struct Sign: Hashable, Sendable {
+    public struct Spot: Hashable, Sendable {
         public var x, y: Double
     }
 
@@ -13,6 +13,8 @@ public struct Sign: Equatable, Sendable {
     public private(set) var road: [Spot]
     public private(set) var ball: Spot
     public private(set) var arrow: [Spot]
+    /// Whether it leads off to the left.
+    public var isLeft: Bool { (arrow.first?.x ?? 0) < ball.x }
     /// The roads not taken at a junction, each a line. Draw them fainter, below the road.
     public private(set) var others: [[Spot]] = []
 
@@ -97,5 +99,32 @@ public struct Sign: Equatable, Sendable {
         arrow = [at(12, 0), at(-10, 16), at(-10, -16)]
         fitted[fitted.count - 1] = at(-6, 0)
         road = fitted
+    }
+}
+
+/// Short, since a Live Activity has 4 KB for everything: whole tenths, x and y by turns.
+extension Sign: Codable {
+    private enum Key: String, CodingKey { case road = "r", arrow = "a", others = "o" }
+
+    public func encode(to encoder: Encoder) throws {
+        func flat(_ spots: [Spot]) -> [Int] { spots.flatMap { [Int(($0.x * 10).rounded()), Int(($0.y * 10).rounded())] } }
+        var box = encoder.container(keyedBy: Key.self)
+        try box.encode(flat(road), forKey: .road)
+        try box.encode(flat(arrow), forKey: .arrow)
+        if !others.isEmpty { try box.encode(others.map(flat), forKey: .others) }
+    }
+
+    public init(from decoder: Decoder) throws {
+        func spots(_ flat: [Int]) -> [Spot] {
+            stride(from: 0, to: flat.count - 1, by: 2).map { Spot(x: Double(flat[$0]) / 10, y: Double(flat[$0 + 1]) / 10) }
+        }
+        let box = try decoder.container(keyedBy: Key.self)
+        road = spots(try box.decode([Int].self, forKey: .road))
+        arrow = spots(try box.decode([Int].self, forKey: .arrow))
+        others = try box.decodeIfPresent([[Int]].self, forKey: .others)?.map(spots) ?? []
+        guard let first = road.first else {
+            throw DecodingError.dataCorruptedError(forKey: .road, in: box, debugDescription: "No road")
+        }
+        ball = first // the road starts at the ball
     }
 }

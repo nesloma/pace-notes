@@ -98,4 +98,33 @@ final class RejoinTests: XCTestCase {
         XCTAssertEqual(new.turns.map(\.way), [.left, .right, .finish])
         XCTAssertEqual(new.path.length, 200 + 2000, accuracy: 15)
     }
+
+    func testFurtherOnForSomeoneWhoIsNotGoingBack() throws {
+        let path = try route().path
+        let missed = travel(path.place(at: 400).point, 270, 100)
+        XCTAssertEqual(rejoinPlace(path, from: missed, after: 400), 700, accuracy: 60)
+        XCTAssertEqual(rejoinPlace(path, from: missed, after: 400, past: 1500), 1900, accuracy: 60)
+    }
+
+    func testWhetherARoadGoesOn() {
+        let north = road([(0, 200)], from: start)
+        XCTAssertTrue(goesOn(north, facing: 350))
+        XCTAssertTrue(goesOn(north, facing: 90), "a turn at once is not turning round")
+        XCTAssertFalse(goesOn(north, facing: 170))
+        XCTAssertTrue(goesOn(north, facing: nil), "a parked car can set off either way")
+        XCTAssertTrue(goesOn([start], facing: 170))
+    }
+
+    func testASignCanBeSent() throws {
+        let sent = try route().turns.map { Sign($0, on: try route().path) } + (1...6).map { Sign(.example(grade: $0)) }
+        for sign in sent {
+            let data = try JSONEncoder().encode(sign)
+            XCTAssertLessThan(data.count, 700, "a Live Activity has 4 KB for two of them")
+            let back = try JSONDecoder().decode(Sign.self, from: data)
+            XCTAssertEqual(back.road.count, sign.road.count)
+            XCTAssertEqual(back.arrow[0].x, sign.arrow[0].x, accuracy: 0.05)
+            XCTAssertEqual(back.ball.y, sign.ball.y, accuracy: 0.05)
+            XCTAssertEqual(back.others.count, sign.others.count)
+        }
+    }
 }

@@ -239,6 +239,8 @@ engine change, run `npm run vectors`, review the diff, and change both engines t
 | `Parts/RouteMap` | The map: whole route, or following the car |
 | `Screens/` | One file per screen |
 | `CarPlay/` | The car's screen: `CarPlayScene` has the map, `CarGuide` everything over it |
+| `../Live/` | The extension that draws the live display |
+| `../Shared/` | What the app and the extension both draw with: colours, signs, the live display |
 
 MapKit has no stops along the way, so a loop is four routes joined end to end. Each leg ignores
 which way the car arrived, so `joinLegs` then cuts out every U-turn and the road driven there
@@ -248,10 +250,33 @@ there. Apple limits how often an app may ask, so legs are requested one at a tim
 search ends at the first good loop.
 
 Three files of the core have no twin in `src/core/`: `Sign.swift` and `Display.swift`, for drawing, and
-`Rejoin.swift`. After 6 s off the route, or 12 s the wrong way along it, the app asks Maps for a road back
-to it, `rejoinPlace` choosing where. `rejoin` makes one route of that road and what is left of the old
-one, with new corners, and the crests and turns that are still on it. It asks at most every 20 s. Without a
-connection the old route stays, and notes start again on it.
+`Rejoin.swift`.
+
+### Leaving the route
+
+After 6 s off the route, or 12 s the wrong way along it, and at most every 20 s, `Planner.wayOn` asks Maps for
+another way. "Reroute" asks at once.
+
+- **To a place:** a new way there from here. Whoever chose a winding route gets the most winding of what Maps
+  offers.
+- **On a loop:** a way back to the loop, `rejoinPlace` choosing where. `rejoin` makes one route of that road and what
+  is left of the loop, with new corners, and the crests and turns that are still on it. A driver who leaves the
+  way back too, or presses "Reroute", is taken to a place 2 km further on instead.
+
+Maps does not know which way the car is facing, so it is asked for several roads, and those that begin by turning
+round (`goesOn`) are used only if there is no other. If Maps refuses or there is no connection, the screen says
+so, the old route stays, and notes start again on it.
+
+### The live display
+
+A Live Activity shows the next two notes on the Lock Screen, in the Dynamic Island and, from iOS 26, on CarPlay's
+Dashboard. It needs no approval from Apple. `LiveDisplay` sends `LiveDrive.ContentState`, at once when the next
+note changes and otherwise at most once a second; the extension draws it and knows nothing else.
+
+- All that is sent has to fit in 4 KB, so signs are sent as whole tenths.
+- Apple does not say how soon a phone shows an update. The bar empties by itself in between, and 25 s after the last
+  update the corner is replaced by "Open Pace Notes", since it may be long past.
+- It can only be started with the app in front.
 
 ### CarPlay
 

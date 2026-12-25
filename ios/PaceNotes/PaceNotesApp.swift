@@ -22,7 +22,7 @@ struct PaceNotesApp: App {
     @ViewBuilder
     private var screen: some View {
         #if DEBUG
-        if model.previewsCar { CarPreview() } else { RootView() }
+        if model.previewsCar { CarPreview() } else if model.previewsLive { LivePreview() } else { RootView() }
         #else
         RootView()
         #endif

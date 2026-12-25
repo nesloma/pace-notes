@@ -37,7 +37,8 @@ the metres between them.
 
 The iPhone app also calls crests, where the road drops from sight: *left 4 over crest*, or
 *crest, 100, right 1*. At junctions it says which way to go, *turn left, 200, right 3*, with an early
-*in 300, turn left* where there is time. If you leave the route it looks for a way back.
+*in 300, turn left* where there is time. If you leave the route it finds a new way, by itself or when you
+press *Reroute*. The next corner is also on the Lock Screen and CarPlay's Dashboard.
 
 Notes are drafts from map geometry. They cannot see grip, surface, visibility or
 traffic. While parked you can correct them, and corrections come back on any later

@@ -13,7 +13,7 @@ How the SwiftUI app looks and what it says. Data names (`Corner`, `Route`, `stat
 
 ## 1. Colour
 
-`Parts/Style.swift` holds them. "Night" is dark appearance. Drive and grade colours are the same day
+`Shared/Colors.swift` holds them. "Night" is dark appearance. Drive and grade colours are the same day
 and night.
 
 | Name | Day | Night | Use |
@@ -304,15 +304,17 @@ voice, so that a double tap changes nothing. Notes go on meanwhile.
 | `locating`, before setting off | `coal` | Set off | Follow the line on the map. Notes start as you join it. |
 | `locating` | `coal` | Finding your place | Notes start once it’s clear where you are on the route. |
 | `weakGPS` | `coal` | Weak GPS | Notes are paused until the signal improves. |
-| `off` | `signal` | Off route | Notes start again once you’re back on the line on the map. |
+| `off` | `signal` | Off route | Rejoin the line on the map, or take a new route. |
 | `wrongWay` | `danger` | Wrong way | Notes are paused. The route goes the other way. |
-| either, while looking for a road back | `signal` | Finding a way | Looking for a way back to your route. |
+| either, while looking for another way | `signal` | Finding a way | Looking for another way from here. |
 | `finished` | `coal` | Finish | End of the route. |
 
 Until the car has set off, the first corner is shown below the message. VoiceOver reads the message
 when it changes.
 
-When there is a road back, "new route" is said and the notes go on along it.
+Below "Off route" and "Wrong way" is a big button, "Reroute", in `coal`. If no other way was found the text says why:
+"Maps is busy.", "No signal to look for another way." or "No other way found yet.", then "Trying again soon."
+When there is another way, "new route" is said and the notes go on along it.
 
 ### In the car
 
@@ -323,10 +325,23 @@ On CarPlay, the map is the app's and all else is Apple's, so it looks like the c
   choose from, each with its miles, time and corners, and "Start". The demo is started on the phone.
 - **Driving:** the map as on the phone, by the car's own day or night. The next two notes are cards: the sign, on its
   colour, and its line; a turn's with the road's name. Pauses have the titles above. "End" asks first;
-  "Mute" is "Speak the notes".
+  "Mute" is "Speak the notes". Off the route the buttons stay, with "Reroute" beside "End".
 - **Over another app** only turns are shown. Corners come too often, and are spoken.
 - **At the end:** "Finish. 18 corners called.", or "Drive ended." The rest is on the phone.
 - No speed, and nothing else that Apple does not allow on the map.
+
+### Outside the app
+
+The live display, always on `coal`. The number is the largest thing on it, as on the board.
+
+| Where | Shows |
+| --- | --- |
+| Lock Screen | The next note: sign, `mark` in its colour, `rest`, crest, distance; a turn's road in place of its `mark`. The note after it, small. The bar for the last 300 m |
+| CarPlay's Dashboard, a watch | Sign, `shortMark`, distance; the note after it if it is wide enough |
+| Dynamic Island | Arrow and number, distance. On a closed Duo it is upright: the number is under the arrow, the unit under the distance. Held open, the Lock Screen's picture, lower |
+
+Dimmed, signs are drawn as at night. Pauses have the titles above. If the app has sent nothing for 25 s: "Open Pace
+Notes".
 
 ## 8. Voice
 
@@ -345,7 +360,7 @@ On CarPlay, the map is the app's and all else is Apple's, so it looks like the c
 In a debug build, `-show` opens a screen on the demo road, with invented crests: `home`, `words`,
 `failed`, `route`, `route-offline`, `notes`, `edit`, `settings`, `finish`, `drive`, `drive-ready`,
 or `drive-1560`, held still at that many metres. To that last one can be added `-waiting`, `-lost`,
-`-weak`, `-off`, `-wrong`, `-finish` or `-wide`. `car`, `car-home`, `car-route` and `car-1560` sketch the car's
+`-weak`, `-off`, `-wrong`, `-finish` or `-wide`. `live` shows the live display in all its sizes. `car`, `car-home`, `car-route` and `car-1560` sketch the car's
 screen: the map is real, the cards are not Apple's but show what Apple was given. `-as 393x852` draws the app at another phone's
 size, on an open Duo. Look at each screen closed, open, turned, bent, by day, at night and at the
 largest text size.

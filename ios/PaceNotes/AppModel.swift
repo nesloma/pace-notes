@@ -47,6 +47,8 @@ final class AppModel {
     /// Whether the car has been on the route yet.
     private(set) var hasSetOff = false
     private(set) var isRerouting = false
+    /// Why the last search for another way found none.
+    private(set) var rerouteIssue: PlanIssue?
     private(set) var accuracy = 0.0
     private(set) var summary: Summary?
 
@@ -62,6 +64,7 @@ final class AppModel {
     private let location = LocationService()
     private let voice = Voice()
     private let planner = Planner()
+    private let live = LiveDisplay()
     private var reviews: [Review]
     private var task: Task<Void, Never>?
     private var crestTask: Task<Void, Never>?
@@ -70,13 +73,15 @@ final class AppModel {
     private var ticker: Timer?
     private var newFix: Fix?
     private var recording: Recording?
-    /// The way back to the route is looked for once the car has been off it for a while.
+    /// Another way is looked for once the car has been off its route for a while.
     private static let patience = (off: 6.0, wrongWay: 12.0, again: 20.0) // seconds
     private var strayed: Double? // since when
     private var lastReroute = -Double.infinity
     private var rerouteTask: Task<Void, Never>?
     /// The route as the map gives it, and what was driven and called of those before it.
     private var planned: Route?
+    /// Metres along it at which the road that was first planned goes on: more than 0 on a way back to it.
+    private var joins = 0.0
     private var before = (stats: Drive.Stats(), corners: 0)
 
     private init() {
@@ -304,9 +309,11 @@ final class AppModel {
         hasSetOff = false
         before = (Drive.Stats(), 0)
         lastReroute = -.infinity
+        joins = 0
         let called = follow(route)
         recording = Recording(called, preferences.wording)
         voice.start()
+        live.start(liveState(called), at: now())
         UIApplication.shared.isIdleTimerDisabled = true
         startTicker {}
     }
@@ -329,6 +336,7 @@ final class AppModel {
         planned = nil
         location.stop()
         voice.stop()
+        live.end()
         drive = nil
         recording = nil
         newFix = nil
@@ -367,6 +375,16 @@ final class AppModel {
         if view.s > 0 { hasSetOff = true }
         if view.status == .finished && !voice.isBusy { return stopDrive() }
         watch(time)
+        if let driving { live.show(liveState(driving), at: time) }
+    }
+
+    private func liveState(_ route: Route) -> LiveDrive.ContentState {
+        .init(view, on: route, pause)
+    }
+
+    /// Why nothing is being called.
+    var pause: Pause? {
+        Pause(view.status, hasSetOff: hasSetOff, isRerouting: isRerouting, rerouteIssue)
     }
 
     // MARK: Off the route
@@ -384,16 +402,36 @@ final class AppModel {
         case .waiting, .locating, .weakGPS: return // not known to be anywhere
         }
         strayed = strayed ?? time
-        guard !isRerouting, time - strayed! >= patience, time - lastReroute >= Self.patience.again,
-              let here = view.point, let route = planned else { return }
-        lastReroute = time
+        guard !isRerouting, time - strayed! >= patience, time - lastReroute >= Self.patience.again else { return }
+        // Someone who also leaves the way back does not want to go back.
+        findWayOn(isDone: view.s < joins)
+    }
+
+    /// The driver wants another way, and not back.
+    func reroute() { findWayOn(isDone: true) }
+
+    private func findWayOn(isDone: Bool) {
+        guard let here = view.point, let route = planned, route.kind != .demo, !isRerouting else { return }
+        lastReroute = now()
         isRerouting = true
-        rerouteTask = Task { [planner, s = view.s] in
-            let found = try? await planner.rejoin(route, after: s, from: here)
-            if Task.isCancelled { return }
-            isRerouting = false
-            // With no signal, or no road, the old route stays and it tries again in a while.
-            if let found { change(to: found) }
+        rerouteIssue = nil
+        let stray = Planner.Stray(
+            s: view.s, here: here, heading: view.heading, isDone: isDone,
+            // Whoever turned down the quickest road once would do so again.
+            preferWinding: preferences.prefersWinding || plan?.selected != 0)
+        rerouteTask = Task { [planner] in
+            do {
+                let way = try await planner.wayOn(route, stray)
+                if Task.isCancelled { return }
+                isRerouting = false
+                change(to: way.route)
+                joins = way.joins
+            } catch {
+                if Task.isCancelled { return }
+                // The old route stays, and it tries again in a while.
+                isRerouting = false
+                rerouteIssue = error as? PlanIssue ?? .failed
+            }
         }
     }
 
@@ -401,9 +439,11 @@ final class AppModel {
         rerouteTask?.cancel()
         rerouteTask = nil
         isRerouting = false
+        rerouteIssue = nil
     }
 
     private func change(to route: Route) {
+        rerouteIssue = nil
         let driven = driving?.calledCorners.filter { $0.exit <= view.s }.count ?? 0
         before.corners += driven
         before.stats.distance += view.stats.distance
@@ -419,6 +459,7 @@ final class AppModel {
     private(set) var showsEditor = false
     private(set) var showsWords = false
     private(set) var previewsCar = false
+    private(set) var previewsLive = false
 
     /// Opens a screen with the demo road, for screenshots: `-show route`, or `route-offline` before its crests are
     /// found. The voice keeps quiet, but for the buttons that try it.
@@ -449,6 +490,7 @@ final class AppModel {
         }
         switch words.first {
         case "words": showsWords = true
+        case "live": previewsLive = true
         case "settings": self.path = [.settings]
         case "route": self.path = [.route]
         case "notes": self.path = [.route, .notes]
@@ -491,6 +533,28 @@ final class AppModel {
             turn(.keepRight, nil, "Elk Mountain Scenic Hwy", 60, 60),
             turn(.finish, nil, nil, path.length, path.length),
         ].compactMap { $0 }.sorted { $0.entry < $1.entry }
+    }
+
+    /// What the live display is sent at a few places on the demo road, and when notes are paused.
+    func liveSamples() -> [LiveDrive.ContentState] {
+        guard let planned = plan?.route else { return [] }
+        let route = corrected(planned)
+        let drive = Drive(route)
+        var (car, view, ticks) = (SimCar(route), Drive.View(), 0)
+        var samples: [LiveDrive.ContentState] = []
+        for place in [30, 700, 1560, 2200, route.path.length - 60] {
+            while view.s < place, let fix = car.step(0.1) {
+                view = drive.step(time: fix.time, fix: ticks % 10 == 0 ? fix : nil)
+                ticks += 1
+            }
+            samples.append(.init(view, on: route, nil))
+        }
+        view.next = []
+        samples.append(.init(view, on: route, nil))
+        for status in [Drive.Status.off, .wrongWay, .weakGPS] {
+            samples.append(.init(view, on: route, Pause(status, hasSetOff: true, isRerouting: false)))
+        }
+        return samples
     }
 
     /// The demo held still, to look at: `drive-1560` that many metres along, `drive-ready` before it sets off,

@@ -133,20 +133,56 @@ struct Planner {
             directions: legs.flatMap(\.directions))
     }
 
-    /// A way back to a route that was left at `s`, and then the rest of it. If there is none, straight to where it ends.
-    func rejoin(_ route: Route, after s: Double, from here: Point) async throws -> Route {
+    /// What to do once a route has been left.
+    struct Stray {
+        /// Metres along the route where it was left, and where the car is now.
+        var s: Double
+        var here: Point
+        var heading: Double?
+        /// The driver has shown that they are not going back.
+        var isDone: Bool
+        var preferWinding: Bool
+    }
+
+    /// Another way for a car that has left `route`, and the metres along it at which the planned road goes on, 0 if it
+    /// does not. To a place it is a new way there from here. A loop has no such place, so it is a way back to the loop,
+    /// though not by turning round if there is any other.
+    func wayOn(_ route: Route, _ stray: Stray) async throws -> (route: Route, joins: Double) {
         let end = route.path.length
-        let place = rejoinPlace(route.path, from: here, after: s)
-        for at in place < end ? [place, end] : [end] {
-            guard let road = try await roads.routes(from: here, to: route.path.place(at: at).point).first else { continue }
-            let joined = await Task.detached(priority: .userInitiated) {
-                PaceNotesCore.rejoin(route, at: at, by: road.directions.flatMap { $0 }, road.points)
-            }.value
-            guard var joined else { continue }
-            joined.duration = route.duration.map { road.duration + $0 * (end - at) / end }
-            return joined
+        func back(_ past: Double) -> Double { rejoinPlace(route.path, from: stray.here, after: stray.s, past: past) }
+        let places: [Double] = route.kind == .loop
+            ? (stray.isDone ? [back(2000), end] : [back(300), back(2000), end])
+            : [end]
+        var turningRound: (Route, Double)?
+        for at in places {
+            // Home is not where a loop is meant to go, so rather turn round.
+            if route.kind == .loop, at == end, let turningRound, turningRound.1 < turningRound.0.path.length { break }
+            let found: [Road]
+            do {
+                found = try await roads.routes(from: stray.here, to: route.path.place(at: at).point, alternatives: true)
+            } catch let issue as PlanIssue where issue == .noRoute || issue == .failed { continue }
+            let on = found.filter { goesOn($0.points, facing: stray.heading) }
+            let made = await join(route, at, on.isEmpty ? found : on)
+            if made.isEmpty { continue }
+            let best = made[at == end ? pickRoute(made, preferWinding: stray.preferWinding) : 0]
+            let way = (best, at == end ? 0 : best.path.length - (end - at))
+            if !on.isEmpty { return way }
+            turningRound = turningRound ?? way
         }
-        throw PlanIssue.noRoute
+        guard let turningRound else { throw PlanIssue.noRoute }
+        return turningRound
+    }
+
+    /// Each of `roads`, and then the rest of the route from `at`.
+    private func join(_ route: Route, _ at: Double, _ roads: [Road]) async -> [Route] {
+        await Task.detached(priority: .userInitiated) {
+            roads.compactMap { road in
+                var joined = rejoin(route, at: at, by: road.directions.flatMap { $0 }, road.points)
+                let end = route.path.length
+                joined?.duration = route.duration.map { road.duration + $0 * (end - at) / end }
+                return joined
+            }
+        }.value
     }
 
     private func meet(_ leg: Road, _ next: Road) -> Bool {

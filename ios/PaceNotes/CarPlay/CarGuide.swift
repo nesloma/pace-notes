@@ -87,11 +87,13 @@ final class CarGuide: NSObject {
     private func setButtons() {
         let isDriving = model.driving != nil
         let hasSound = model.preferences.sound
-        let names = isDriving ? ["End", hasSound ? "Mute" : "Unmute"] : offered != nil ? ["Cancel"] : ["Loop", "Search"]
+        let canReroute = isDriving && model.pause?.canReroute == true
+        let names = isDriving ? ["End", hasSound ? "Mute" : "Unmute"] + (canReroute ? ["Reroute"] : []) : offered != nil ? ["Cancel"] : ["Loop", "Search"]
         if names == buttons { return }
         buttons = names
         if isDriving {
             map.leadingNavigationBarButtons = [button("End") { $0.show(.ending) }]
+                + (canReroute ? [button("Reroute") { $0.model.reroute() }] : [])
             map.trailingNavigationBarButtons = [button(names[1]) { $0.model.preferences.sound.toggle() }]
         } else if offered != nil {
             map.leadingNavigationBarButtons = [button("Cancel") { $0.model.closePlan() }]
@@ -100,8 +102,8 @@ final class CarGuide: NSObject {
             map.leadingNavigationBarButtons = [button("Find a loop") { $0.pushLoops() }]
             map.trailingNavigationBarButtons = [button("Search") { $0.pushSearch() }]
         }
-        // Before a drive there is nothing on the map that they could hide.
-        map.automaticallyHidesNavigationBar = isDriving
+        // Before a drive there is nothing on the map that they could hide, and off the route there is one to press.
+        map.automaticallyHidesNavigationBar = isDriving && !canReroute
     }
 
     private func button(_ title: String, _ act: @escaping (CarGuide) -> Void) -> CPBarButton {
@@ -231,11 +233,11 @@ final class CarGuide: NSObject {
             estimate = left
             map.updateEstimates(estimates(route, from: view.s), for: session.trip)
         }
-        if let now = Pause(view.status, hasSetOff: model.hasSetOff, isRerouting: model.isRerouting) {
+        if let now = model.pause {
             if now.title != pause {
                 pause = now.title
                 shown = []
-                session.pauseTrip(for: now.reason, description: now.title, turnCardColor: UIColor(now.background))
+                session.pauseTrip(for: now.reason, description: now.title, turnCardColor: UIColor(now.tone.background))
             }
             return
         }

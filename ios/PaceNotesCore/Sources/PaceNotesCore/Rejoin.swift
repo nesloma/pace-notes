@@ -3,20 +3,30 @@ import Foundation
 // Getting back to a route after leaving it. Only the iPhone app does this.
 
 private let skip = 0.3 // metres of detour that a metre of the planned road is worth
-private let past = 300.0 // metres beyond the nearest road at which to join it, so as to meet it going the right way
 private let nearEnd = 600.0 // metres from the end within which to go straight there
 private let sample = 20.0 // metres
 private let same = 20.0 // metres between a junction and where it was before
 private let sameJunction = 40.0 // metres
+private let firstStretch = 40.0 // metres that show which way a road sets off
+private let turnedRound = 100.0 // degrees
 
-/// Where along a route to go back to it from `point`, having left it at `s`.
-public func rejoinPlace(_ path: Path, from point: Point, after s: Double) -> Double {
+/// Where along a route to go back to it from `point`, having left it at `s`: `past` metres beyond the nearest road, so
+/// as to meet it going the right way.
+public func rejoinPlace(_ path: Path, from point: Point, after s: Double, past: Double = 300) -> Double {
     var best = (cost: Double.infinity, at: s)
     for at in stride(from: s, through: path.length, by: sample) {
         let cost = distance(point, path.place(at: at).point) + skip * (at - s)
         if cost < best.cost { best = (cost, at) }
     }
     return best.at + past > path.length - nearEnd ? path.length : best.at + past
+}
+
+/// Whether a road goes on the way the car is facing, rather than send it back where it came from.
+public func goesOn(_ points: [Point], facing heading: Double?) -> Bool {
+    guard let heading, let first = points.first else { return true }
+    let ahead = points.first { distance(first, $0) >= firstStretch } ?? points[points.count - 1]
+    if distance(first, ahead) < 1 { return true }
+    return abs(turnBetween(heading, PaceNotesCore.heading(first, ahead))) < turnedRound
 }
 
 /// The road back to a route and then the rest of it from `s`, with its corners, crests and turns. Nil if they do not
